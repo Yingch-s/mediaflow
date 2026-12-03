@@ -1,0 +1,6 @@
+ALTER TABLE videos
+    ADD COLUMN description VARCHAR(1000) NOT NULL DEFAULT '',
+    ADD COLUMN metadata_revision BIGINT NOT NULL DEFAULT 0;
+
+ALTER TABLE video_tags
+    ADD COLUMN explicit_tag BOOLEAN NOT NULL DEFAULT TRUE;

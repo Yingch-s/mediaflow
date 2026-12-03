@@ -1,0 +1,65 @@
+CREATE TABLE live_rooms (
+    id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    owner_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    title VARCHAR(80) NOT NULL,
+    description VARCHAR(500) NOT NULL DEFAULT '',
+    category VARCHAR(16) CHARACTER SET ascii NOT NULL DEFAULT 'chat',
+    visibility VARCHAR(12) CHARACTER SET ascii NOT NULL DEFAULT 'PUBLIC',
+    allow_comments BOOLEAN NOT NULL DEFAULT TRUE,
+    recording BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(12) CHARACTER SET ascii NOT NULL DEFAULT 'CREATED',
+    active_owner CHAR(36) CHARACTER SET ascii COLLATE ascii_bin
+        GENERATED ALWAYS AS (CASE WHEN status IN ('CREATED','LIVE') THEN owner_id END) STORED,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    started_at TIMESTAMP(6) NULL,
+    ended_at TIMESTAMP(6) NULL,
+    end_reason VARCHAR(24) CHARACTER SET ascii NULL,
+    publish_hash BINARY(32) NULL,
+    publish_expires_at TIMESTAMP(6) NULL,
+    publishing BOOLEAN NOT NULL DEFAULT FALSE,
+    last_media_at TIMESTAMP(6) NULL,
+    publisher_session CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    reconnect_count INT UNSIGNED NOT NULL DEFAULT 0,
+    viewer_count INT UNSIGNED NOT NULL DEFAULT 0,
+    peak_viewers INT UNSIGNED NOT NULL DEFAULT 0,
+    like_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    gateway_closed BOOLEAN NOT NULL DEFAULT FALSE,
+    replay_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    replay_state VARCHAR(12) CHARACTER SET ascii NULL,
+    replay_seconds DOUBLE NULL,
+    archive_after TIMESTAMP(6) NULL,
+    archive_attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    archive_lease CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    FOREIGN KEY (owner_id) REFERENCES accounts(id),
+    UNIQUE KEY active_live_owner (active_owner),
+    UNIQUE KEY live_replay (replay_id),
+    INDEX live_discovery (status, publishing, viewer_count DESC, started_at DESC, id),
+    INDEX live_archive (replay_state, archive_after, id),
+    CHECK (status IN ('CREATED', 'LIVE', 'ENDED')),
+    CHECK (visibility IN ('PUBLIC', 'FOLLOWERS', 'FRIENDS')),
+    CHECK (replay_state IS NULL OR replay_state IN ('RECORDING', 'PROCESSING', 'READY', 'FAILED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE live_comments (
+    seq BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    room_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    author_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    client_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    content VARCHAR(150) NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    FOREIGN KEY (room_id) REFERENCES live_rooms(id),
+    FOREIGN KEY (author_id) REFERENCES accounts(id),
+    UNIQUE KEY live_comment_retry (room_id, author_id, client_id),
+    INDEX live_comment_page (room_id, seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE live_view_sessions (
+    id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    room_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    viewer_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    last_sample_at TIMESTAMP(6) NULL,
+    watched_ms BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    FOREIGN KEY (room_id) REFERENCES live_rooms(id),
+    FOREIGN KEY (viewer_id) REFERENCES accounts(id),
+    INDEX live_view_analytics (room_id, last_sample_at)
+) ENGINE=InnoDB;

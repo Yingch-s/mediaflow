@@ -1,0 +1,17 @@
+**
+!apps/
+!apps/api/
+!apps/api/target/
+!apps/api/target/mediaflow-api-0.3.0.jar
+!apps/worker/
+!apps/worker/target/
+!apps/worker/target/mediaflow-worker-0.3.0.jar
+!apps/web/
+!apps/web/dist/
+!apps/web/dist/**
+!deploy/
+!deploy/Api.Dockerfile
+!deploy/MinIO.Dockerfile
+!deploy/Web.Dockerfile
+!deploy/Worker.Dockerfile
+!deploy/web.conf

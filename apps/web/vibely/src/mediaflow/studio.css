@@ -1,0 +1,71 @@
+/* Native Studio surfaces for the existing MediaFlow upload and catalog flows. */
+.mediaflow-studio {
+  --mf-panel: #141414;
+  --mf-border: #27272a;
+  --mf-fill: #212121;
+  --mf-muted: #a1a1aa;
+  --mf-accent: #e11d48;
+  color: #f4f4f5;
+}
+[data-vibely-theme="light"] .mediaflow-studio {
+  --mf-panel: #fff;
+  --mf-border: #e4e4e7;
+  --mf-fill: #f6f6f7;
+  --mf-muted: #52525b;
+  color: #18181b;
+}
+.mediaflow-studio .page-heading { margin: 0 0 1.25rem }
+.mediaflow-studio .page-heading h1 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 750 }
+.mediaflow-studio .page-heading p { color: var(--mf-muted); margin-top: .375rem }
+.mediaflow-studio :is(.split-heading,.upload-actions,.file-row,.card-heading,.work-title) { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem }
+.mediaflow-studio .split-heading { justify-content: space-between }
+.mediaflow-studio .card { background: var(--mf-panel); border: 1px solid var(--mf-border); border-radius: .75rem }
+.mediaflow-studio .upload-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(13rem, .55fr); align-items: start; gap: 1rem }
+.mediaflow-studio :is(.upload-card,.preview-card) { display: grid; gap: 1rem; padding: 1.125rem; min-width: 0 }
+.mediaflow-studio .card-heading h2 { font-weight: 650 }
+.mediaflow-studio .dropzone { display: grid; place-items: center; gap: .625rem; border: 1px dashed var(--mf-border); border-radius: .75rem; padding: 2rem .75rem; background: var(--mf-fill); text-align: center }
+.mediaflow-studio .dropzone.dragging { border-color: var(--mf-accent) }
+.mediaflow-studio .dropzone p { color: var(--mf-muted) }
+.mediaflow-studio .drop-icon { margin-bottom: .25rem; color: var(--mf-muted) }
+.mediaflow-studio .file-description { min-width: 0; overflow-wrap: anywhere }
+.mediaflow-studio .file-description small { display: block; color: var(--mf-muted) }
+.mediaflow-studio .title-field { display: grid; gap: .375rem }
+.mediaflow-studio .title-field input { min-height: 2.75rem; border: 1px solid var(--mf-border); border-radius: .5rem; padding: .5rem .75rem; background: var(--mf-fill) }
+.mediaflow-studio .button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.625rem; padding: .5rem .875rem; font-size: .875rem; font-weight: 650; border: 1px solid var(--mf-border); border-radius: .5rem; background: var(--mf-panel); white-space: nowrap }
+.mediaflow-studio .primary { border-color: transparent; background: var(--mf-accent); color: white }
+.mediaflow-studio :is(.button,.icon-button):hover:not(:disabled) { filter: brightness(1.12) }
+.mediaflow-studio :is(.button,.icon-button):disabled { opacity: .5; cursor: not-allowed }
+.mediaflow-studio .icon-button { display: grid; place-items: center; padding: .375rem; border-radius: .375rem }
+.mediaflow-studio .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.mediaflow-studio .preview-stage { display: grid; place-items: center; width: min(100%, 16rem); margin-inline: auto; aspect-ratio: 9 / 16; border-radius: .875rem; overflow: hidden; background: #080808; color: #d4d4d8 }
+.mediaflow-studio .preview-stage video { width: 100%; height: 100%; object-fit: contain }
+.mediaflow-studio .preview-empty { display: grid; place-items: center; gap: .75rem; font-size: .875rem }
+.mediaflow-studio .progress-block { display: grid; grid-template-columns: 1fr auto; gap: .4rem; font-size: .875rem }
+.mediaflow-studio .progress-block progress { grid-column: 1 / -1; width: 100%; accent-color: var(--mf-accent) }
+.mediaflow-studio :is(.notice,.success-state) { display: flex; align-items: center; gap: .5rem; padding: .6rem; border-radius: .5rem }
+.mediaflow-studio .notice { background: #f43f5e18; color: light-dark(#9f1239,#fda4af) }
+.mediaflow-studio .success-state { color: light-dark(#166534,#86efac); background: #22c55e15 }
+.mediaflow-studio .works-table-container { overflow-x: auto }
+.mediaflow-studio .works-upload-actions { display: flex; gap: .5rem; flex-wrap: wrap }
+.mediaflow-studio .works-table { width: 100%; min-width: 28rem; border-collapse: collapse; text-align: left; font-size: .875rem }
+.mediaflow-studio .works-table th { color: var(--mf-muted); background: var(--mf-fill) }
+.mediaflow-studio .works-table :is(th,td) { padding: .75rem 1rem; border-bottom: 1px solid var(--mf-border) }
+.mediaflow-studio .work-title { flex-wrap: nowrap; overflow-wrap: anywhere }
+.mediaflow-studio .status-pill { display: inline-block; white-space: nowrap; border-radius: .375rem; padding: .25rem .5rem; background: var(--mf-fill) }
+.mediaflow-studio .status-pill.pending { color: light-dark(#854d0e,#fde68a) }
+.mediaflow-studio .status-pill.uploaded { color: light-dark(#166534,#86efac) }
+.mediaflow-studio :is(.works-feedback,.load-more,.works-empty) { padding: 1rem }
+.mediaflow-studio .works-empty { display: grid; justify-items: center; gap: .75rem; padding-block: 3rem }
+@media (max-width: 740px) {
+  .mediaflow-studio .upload-grid { grid-template-columns: minmax(0,1fr) }
+  .mediaflow-studio .preview-stage { width: min(70%, 12rem) }
+}
+.mediaflow-studio .processing-state {
+  margin-top: 0.35rem;
+  color: #6b7280;
+  font-size: 0.75rem;
+}
+
+.mediaflow-studio .processing-state[data-status="FAILED"] {
+  color: #b91c1c;
+}

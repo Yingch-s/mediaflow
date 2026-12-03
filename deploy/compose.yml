@@ -1,0 +1,235 @@
+services:
+  mysql:
+    image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+    environment:
+      MYSQL_DATABASE: mediaflow
+      MYSQL_USER: mediaflow
+      MYSQL_PASSWORD: ${MEDIAFLOW_DB_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${MEDIAFLOW_DB_ROOT_PASSWORD:?}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -u "$$MYSQL_USER" mediaflow -Nse "SELECT 1"']
+      interval: 3s
+      timeout: 4s
+      retries: 25
+    restart: unless-stopped
+
+  minio:
+    image: ${COMPOSE_PROJECT_NAME:-mediaflow-release}-minio:RELEASE.2025-10-15T17-29-55Z
+    build:
+      context: .
+      dockerfile: MinIO.Dockerfile
+    environment:
+      MINIO_ROOT_USER: ${MEDIAFLOW_S3_ACCESS_KEY:?}
+      MINIO_ROOT_PASSWORD: ${MEDIAFLOW_S3_SECRET_KEY:?}
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://127.0.0.1:${MEDIAFLOW_WEB_PORT:-18101},http://127.0.0.1:5173"
+    ports:
+      - "127.0.0.1:${MEDIAFLOW_MINIO_PORT:-19020}:9000"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", 'exec 3<>/dev/tcp/127.0.0.1/9000; printf "GET /minio/health/live HTTP/1.1\r\nHost: 127.0.0.1:9000\r\nConnection: close\r\n\r\n" >&3; read -r line <&3; [[ $$line == *" 200 "* ]]']
+      interval: 3s
+      timeout: 4s
+      retries: 25
+    restart: unless-stopped
+
+  api:
+    image: ${COMPOSE_PROJECT_NAME:-mediaflow-release}-api:0.3.0
+    build:
+      context: ..
+      dockerfile: deploy/Api.Dockerfile
+    depends_on:
+      mysql:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SPRING_PROFILES_ACTIVE: ${MEDIAFLOW_PROFILE:-local}
+      MEDIAFLOW_JDBC_URL: jdbc:mysql://mysql:3306/mediaflow?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+      MEDIAFLOW_DB_PASSWORD: ${MEDIAFLOW_DB_PASSWORD:?}
+      MEDIAFLOW_S3_ENDPOINT: http://minio:9000
+      MEDIAFLOW_S3_UPLOAD_ENDPOINT: http://127.0.0.1:${MEDIAFLOW_MINIO_PORT:-19020}
+      MEDIAFLOW_S3_ACCESS_KEY: ${MEDIAFLOW_S3_ACCESS_KEY:?}
+      MEDIAFLOW_S3_SECRET_KEY: ${MEDIAFLOW_S3_SECRET_KEY:?}
+      MEDIAFLOW_CREATOR_PASSWORD: ${MEDIAFLOW_CREATOR_PASSWORD:?}
+      MEDIAFLOW_VIEWER_PASSWORD: ${MEDIAFLOW_VIEWER_PASSWORD:?}
+      MEDIAFLOW_ADMIN_PASSWORD: ${MEDIAFLOW_ADMIN_PASSWORD:-}
+      MEDIAFLOW_UPLOAD_TTL_SECONDS: ${MEDIAFLOW_UPLOAD_TTL_SECONDS:-900}
+      MEDIAFLOW_CHAT_ATTACHMENT_TTL_SECONDS: ${MEDIAFLOW_CHAT_ATTACHMENT_TTL_SECONDS:-600}
+      MEDIAFLOW_MULTIPART_TTL_SECONDS: ${MEDIAFLOW_MULTIPART_TTL_SECONDS:-43200}
+      MEDIAFLOW_MULTIPART_CLEANUP_DELAY_MS: ${MEDIAFLOW_MULTIPART_CLEANUP_DELAY_MS:-60000}
+      MEDIAFLOW_PLAYBACK_TTL_SECONDS: ${MEDIAFLOW_PLAYBACK_TTL_SECONDS:-120}
+      MEDIAFLOW_KAFKA_BROKERS: kafka:9092
+      MEDIAFLOW_TRANSCODE_ENABLED: ${MEDIAFLOW_TRANSCODE_ENABLED:-true}
+      MEDIAFLOW_REDIS_HOST: redis
+      MEDIAFLOW_PROMETHEUS_TOKEN: ${MEDIAFLOW_PROMETHEUS_TOKEN:-}
+      MEDIAFLOW_PROMETHEUS_URL: http://prometheus:9090
+      MEDIAFLOW_DETAIL_CACHE_MODE: ${MEDIAFLOW_DETAIL_CACHE_MODE:-layered}
+      MEDIAFLOW_DETAIL_CACHE_TTL_SECONDS: ${MEDIAFLOW_DETAIL_CACHE_TTL_SECONDS:-180}
+      MEDIAFLOW_TRENDING_CACHE_ENABLED: ${MEDIAFLOW_TRENDING_CACHE_ENABLED:-true}
+      MEDIAFLOW_TRENDING_CACHE_TTL_SECONDS: ${MEDIAFLOW_TRENDING_CACHE_TTL_SECONDS:-5}
+      MEDIAFLOW_RATE_LIMIT_ENABLED: ${MEDIAFLOW_RATE_LIMIT_ENABLED:-true}
+      MEDIAFLOW_RATE_LIMIT_LOGIN_MAX: ${MEDIAFLOW_RATE_LIMIT_LOGIN_MAX:-60}
+      MEDIAFLOW_RATE_LIMIT_LOGIN_WINDOW_SECONDS: ${MEDIAFLOW_RATE_LIMIT_LOGIN_WINDOW_SECONDS:-60}
+      MEDIAFLOW_RATE_LIMIT_INTERACTION_MAX: ${MEDIAFLOW_RATE_LIMIT_INTERACTION_MAX:-600}
+      MEDIAFLOW_RATE_LIMIT_TELEMETRY_MAX: ${MEDIAFLOW_RATE_LIMIT_TELEMETRY_MAX:-480}
+      MEDIAFLOW_RATE_LIMIT_INTERACTION_WINDOW_SECONDS: ${MEDIAFLOW_RATE_LIMIT_INTERACTION_WINDOW_SECONDS:-10}
+      MEDIAFLOW_RATE_LIMIT_PROXY_HOST: web
+      MEDIAFLOW_INTERACTIONS_ASYNC: ${MEDIAFLOW_INTERACTIONS_ASYNC:-true}
+      MEDIAFLOW_INTERACTIONS_DISPATCH_MS: ${MEDIAFLOW_INTERACTIONS_DISPATCH_MS:-100}
+      MEDIAFLOW_INTERACTIONS_RECONCILE_MS: ${MEDIAFLOW_INTERACTIONS_RECONCILE_MS:-30000}
+      MEDIAFLOW_LIVE_KEY: ${MEDIAFLOW_LIVE_KEY:-}
+      MEDIAFLOW_LIVE_CONTROL: http://live:9997
+      MEDIAFLOW_LIVE_WORKER: http://worker:8081
+    ports:
+      - "127.0.0.1:${MEDIAFLOW_API_PORT:-18100}:8080"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /actuator/health/readiness HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nConnection: close\r\n\r\n" >&3; read -r line <&3; [[ $$line == *" 200 "* ]]']
+      interval: 3s
+      timeout: 4s
+      retries: 35
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    profiles: [studio]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--protected-mode", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:4.2.1@sha256:9916d60eca5d599550e2c320230808fda342124ba550bb4ac4ea8591803262a0
+    profiles: [studio]
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 720
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 10
+    restart: unless-stopped
+
+  worker:
+    image: ${COMPOSE_PROJECT_NAME:-mediaflow-release}-worker:0.3.0
+    profiles: [studio]
+    build:
+      context: ..
+      dockerfile: deploy/Worker.Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      MEDIAFLOW_KAFKA_BROKERS: kafka:9092
+      MEDIAFLOW_TRANSCODE_ENABLED: ${MEDIAFLOW_TRANSCODE_ENABLED:-true}
+      MEDIAFLOW_S3_ENDPOINT: http://minio:9000
+      MEDIAFLOW_S3_ACCESS_KEY: ${MEDIAFLOW_S3_ACCESS_KEY:?}
+      MEDIAFLOW_S3_SECRET_KEY: ${MEDIAFLOW_S3_SECRET_KEY:?}
+      MEDIAFLOW_LIVE_KEY: ${MEDIAFLOW_LIVE_KEY:-}
+      MEDIAFLOW_LIVE_PLAYBACK: http://live:9996
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=30.0
+    cpus: 2.0
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:size=1024m,mode=1777
+    healthcheck:
+      test: ["CMD", "bash", "-ec", 'exec 3<>/dev/tcp/127.0.0.1/8081; printf "GET /actuator/health HTTP/1.1\r\nHost: 127.0.0.1:8081\r\nConnection: close\r\n\r\n" >&3; read -r line <&3; [[ $$line == *" 200 "* ]]']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  live:
+    image: bluenviron/mediamtx:1.21.4@sha256:c730bccdbc8739f8f0c13cefe9bea8b61926f599b88fa4d0d229baa91846c7bc
+    profiles: [studio]
+    command: ["/mediamtx.yml"]
+    environment:
+      MTX_AUTHHTTPADDRESS: "http://api:8080/internal/live-media/auth?key=${MEDIAFLOW_LIVE_KEY:-}"
+      MTX_WEBRTCLOCALUDPADDRESS: ":${MEDIAFLOW_LIVE_ICE_PORT:-18209}"
+      MTX_WEBRTCLOCALTCPADDRESS: ":${MEDIAFLOW_LIVE_ICE_PORT:-18209}"
+    ports:
+      - "127.0.0.1:${MEDIAFLOW_LIVE_ICE_PORT:-18209}:${MEDIAFLOW_LIVE_ICE_PORT:-18209}/udp"
+      - "127.0.0.1:${MEDIAFLOW_LIVE_ICE_PORT:-18209}:${MEDIAFLOW_LIVE_ICE_PORT:-18209}/tcp"
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+      - live-recordings:/recordings
+    restart: unless-stopped
+
+  web:
+    image: ${COMPOSE_PROJECT_NAME:-mediaflow-release}-web:0.3.0
+    profiles: [studio]
+    build:
+      context: ..
+      dockerfile: deploy/Web.Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MEDIAFLOW_WEB_PORT:-18101}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7
+    profiles: [monitoring]
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["--config.file=/etc/prometheus/mediaflow/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d", "--storage.tsdb.retention.size=512MB"]
+    ports:
+      - "127.0.0.1:${MEDIAFLOW_PROMETHEUS_PORT:-19110}:9090"
+    volumes:
+      - ./monitoring:/etc/prometheus/mediaflow:ro
+      - prometheus-data:/prometheus
+    secrets:
+      - scrape_token
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  minio-data:
+  kafka-data:
+  prometheus-data:
+  live-recordings:
+
+secrets:
+  scrape_token:
+    environment: MEDIAFLOW_PROMETHEUS_TOKEN

@@ -1,0 +1,13 @@
+{
+  "eventId": "278f1f35-0480-3a42-9dd2-a84bc9de0f84",
+  "eventType": "media.transcode.updated",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-02T08:00:03Z",
+  "payload": {
+    "jobId": "2825f933-a82d-4f53-b3db-e3913172ff1d",
+    "videoId": "1d0efa8d-e39b-4b68-9bc9-5db2b0c57326",
+    "status": "READY",
+    "progress": 100,
+    "assetPrefix": "renditions/1d0efa8d-e39b-4b68-9bc9-5db2b0c57326/2825f933-a82d-4f53-b3db-e3913172ff1d/887e6bdf-7a6f-4878-be32-0197054aff17/"
+  }
+}

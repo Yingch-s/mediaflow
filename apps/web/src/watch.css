@@ -1,0 +1,51 @@
+.login-watch { justify-self: center; padding: .5rem; font-weight: 650; }
+.watch-shell {
+  position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh; overflow: hidden; background: #101221; color: #f6f6ff;
+}
+.watch-header {
+  z-index: 1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  gap: 1rem; padding: .75rem clamp(.9rem, 4vw, 2.6rem); background: #181a30;
+  border-bottom: 1px solid #333653;
+}
+.watch-brand { justify-self: start; text-decoration: none; }
+.watch-header h1 { font-size: clamp(1.05rem, 2.5vw, 1.35rem); }
+.watch-studio-link { color: #efedff; background: #272943; border: 1px solid #474963; }
+.watch-studio-link:hover:not(:disabled) { background: #3a3767; }
+.watch-header .watch-studio-link { justify-self: end; }
+.watch-track {
+  min-height: 0; overflow-y: auto; scroll-snap-type: y mandatory;
+  overscroll-behavior-y: contain; scrollbar-width: none;
+}
+.watch-slide {
+  height: 100%; padding: 1rem; display: grid; place-items: center;
+  scroll-snap-align: start; scroll-snap-stop: always;
+}
+.watch-card {
+  width: min(100%, 30rem); height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden; background: #17192b; border: 1px solid #333653;
+  border-radius: .85rem; box-shadow: 0 8px 42px #0008;
+}
+.watch-card h2 { padding: .85rem 1rem; overflow-wrap: anywhere; }
+.watch-media { position: relative; min-height: 0; background: #080914; }
+.watch-media video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.watch-message, .watch-empty {
+  display: grid; align-content: center; justify-items: center; gap: .9rem; padding: 1rem; text-align: center;
+}
+.watch-message { position: absolute; inset: 0; background: #17192be8; }
+.watch-empty p { color: #d3d7ed; }
+.watch-navigation {
+  position: absolute; right: clamp(.75rem, 4vw, 3rem); bottom: 1.8rem; display: flex; gap: .45rem;
+}
+.watch-navigation button:disabled { opacity: .65; }
+@media (max-width: 790px) {
+  .watch-slide { padding: .65rem .65rem 3.7rem; }
+  .watch-navigation { right: .7rem; bottom: .55rem; }
+}
+@media (max-width: 455px) {
+  .watch-header { grid-template-columns: auto 1fr auto; gap: .55rem; padding-inline: .65rem; }
+  .watch-header .brand { font-size: 1rem; }
+  .watch-header .brand-mark { width: 1.55rem; height: 1.55rem; }
+  .watch-header .button { padding: .48rem .55rem; font-size: .82rem; min-height: 2.3rem; }
+  .studio-nav { flex-wrap: wrap; }
+}

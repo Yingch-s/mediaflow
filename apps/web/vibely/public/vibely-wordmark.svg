@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="32" viewBox="0 0 132 32" fill="none" role="img" aria-label="Vibely">
+  <defs>
+    <g id="vibely-note">
+      <ellipse cx="128" cy="336" rx="92" ry="78"/>
+      <rect x="186" y="96" width="32" height="256" rx="14"/>
+      <path d="M218 104C304 128 320 196 278 236C260 254 240 264 232 268L232 244C248 238 264 228 272 216C290 192 282 154 218 138Z"/>
+    </g>
+  </defs>
+  <g transform="translate(0.6 1.4) scale(0.0915) translate(-36 -96)">
+    <use href="#vibely-note" fill="#25F4EE" transform="translate(-10 -8)"/>
+    <use href="#vibely-note" fill="#FE2C55" transform="translate(10 8)"/>
+    <use href="#vibely-note" fill="currentColor"/>
+  </g>
+  <text
+    x="31"
+    y="24.5"
+    fill="currentColor"
+    font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    font-size="22"
+    font-weight="800"
+    letter-spacing="-0.05em"
+  >Vibely</text>
+</svg>

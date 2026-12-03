@@ -1,0 +1,105 @@
+spring:
+  application:
+    name: mediaflow-api
+  datasource:
+    url: ${MEDIAFLOW_JDBC_URL:jdbc:mysql://127.0.0.1:3306/mediaflow}
+    username: ${MEDIAFLOW_DB_USER:mediaflow}
+    password: ${MEDIAFLOW_DB_PASSWORD:}
+  task:
+    scheduling:
+      pool:
+        size: 4
+  data:
+    redis:
+      host: ${MEDIAFLOW_REDIS_HOST:127.0.0.1}
+      port: ${MEDIAFLOW_REDIS_PORT:6379}
+      connect-timeout: 120ms
+      timeout: 120ms
+  kafka:
+    bootstrap-servers: ${MEDIAFLOW_KAFKA_BROKERS:127.0.0.1:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 7000
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+
+server:
+  address: 127.0.0.1
+  port: 8080
+
+management:
+  health:
+    redis:
+      enabled: false
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+  metrics:
+    distribution:
+      slo:
+        "http.server.requests": 1ms,2ms,4ms,8ms,12ms,20ms,35ms,60ms,100ms,200ms,500ms,1s,3s,15s,60s
+        "mediaflow.media.job.duration": 250ms,500ms,1s,2s,4s,8s,15s,30s,60s,120s,300s
+        "mediaflow.interactions.projection.delay": 50ms,100ms,150ms,250ms,500ms,1s,3s,10s,30s,120s
+
+mediaflow:
+  live:
+    key: ${MEDIAFLOW_LIVE_KEY:}
+    control: ${MEDIAFLOW_LIVE_CONTROL:http://127.0.0.1:9997}
+    worker: ${MEDIAFLOW_LIVE_WORKER:http://127.0.0.1:8081}
+  monitoring:
+    scrape-token: ${MEDIAFLOW_PROMETHEUS_TOKEN:}
+    prometheus-url: ${MEDIAFLOW_PROMETHEUS_URL:http://127.0.0.1:9090}
+  cache:
+    detail-mode: ${MEDIAFLOW_DETAIL_CACHE_MODE:off}
+    detail-ttl-seconds: ${MEDIAFLOW_DETAIL_CACHE_TTL_SECONDS:180}
+    trending-enabled: ${MEDIAFLOW_TRENDING_CACHE_ENABLED:false}
+    trending-ttl-seconds: ${MEDIAFLOW_TRENDING_CACHE_TTL_SECONDS:5}
+  rate-limit:
+    enabled: ${MEDIAFLOW_RATE_LIMIT_ENABLED:false}
+    login-max: ${MEDIAFLOW_RATE_LIMIT_LOGIN_MAX:60}
+    login-window-seconds: ${MEDIAFLOW_RATE_LIMIT_LOGIN_WINDOW_SECONDS:60}
+    interaction-max: ${MEDIAFLOW_RATE_LIMIT_INTERACTION_MAX:600}
+    interaction-window-seconds: ${MEDIAFLOW_RATE_LIMIT_INTERACTION_WINDOW_SECONDS:10}
+    telemetry-max: ${MEDIAFLOW_RATE_LIMIT_TELEMETRY_MAX:480}
+    proxy-host: ${MEDIAFLOW_RATE_LIMIT_PROXY_HOST:}
+  interactions:
+    async-enabled: ${MEDIAFLOW_INTERACTIONS_ASYNC:false}
+    dispatch-ms: ${MEDIAFLOW_INTERACTIONS_DISPATCH_MS:100}
+    reconcile-ms: ${MEDIAFLOW_INTERACTIONS_RECONCILE_MS:30000}
+  transcode:
+    enabled: ${MEDIAFLOW_TRANSCODE_ENABLED:false}
+    outbox-delay-ms: ${MEDIAFLOW_TRANSCODE_OUTBOX_DELAY_MS:400}
+  storage:
+    endpoint: ${MEDIAFLOW_S3_ENDPOINT:http://127.0.0.1:19000}
+    upload-endpoint: ${MEDIAFLOW_S3_UPLOAD_ENDPOINT:http://127.0.0.1:19000}
+    access-key: ${MEDIAFLOW_S3_ACCESS_KEY:}
+    secret-key: ${MEDIAFLOW_S3_SECRET_KEY:}
+    bucket: ${MEDIAFLOW_S3_BUCKET:mediaflow-source}
+  auth:
+    creator-password: ${MEDIAFLOW_CREATOR_PASSWORD:}
+    viewer-password: ${MEDIAFLOW_VIEWER_PASSWORD:}
+    admin-password: ${MEDIAFLOW_ADMIN_PASSWORD:}
+  chat:
+    attachment-ttl-seconds: ${MEDIAFLOW_CHAT_ATTACHMENT_TTL_SECONDS:600}
+  upload:
+    ttl-seconds: ${MEDIAFLOW_UPLOAD_TTL_SECONDS:900}
+    multipart-ttl-seconds: ${MEDIAFLOW_MULTIPART_TTL_SECONDS:43200}
+    multipart-cleanup-delay-ms: ${MEDIAFLOW_MULTIPART_CLEANUP_DELAY_MS:60000}
+  playback:
+    ttl-seconds: ${MEDIAFLOW_PLAYBACK_TTL_SECONDS:120}

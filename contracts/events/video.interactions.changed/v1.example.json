@@ -1,0 +1,9 @@
+{
+  "eventId": "768a584f-7e0b-4284-9704-d97b0b20101d",
+  "eventType": "video.interactions.changed",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-02T11:09:11.092Z",
+  "payload": {
+    "videoId": "eb69017a-812b-4360-9d00-b7105401c55d"
+  }
+}

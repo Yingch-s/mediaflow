@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+  evaluation_interval: 5s
+
+rule_files:
+  - api.rules.yml
+
+scrape_configs:
+  - job_name: mediaflow-api
+    metrics_path: /actuator/prometheus
+    authorization:
+      credentials_file: /run/secrets/scrape_token
+    dns_sd_configs:
+      - names: [api]
+        type: A
+        port: 8080
+        refresh_interval: 5s

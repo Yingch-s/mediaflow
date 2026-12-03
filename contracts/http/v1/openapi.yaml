@@ -1,0 +1,3198 @@
+openapi: 3.1.0
+info:
+  title: MediaFlow API
+  version: 0.3.0
+servers:
+  - url: http://127.0.0.1:18100
+security:
+  - bearer: []
+paths:
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      description: Correct credentials for an inactive account return account_deactivated or account_suspended. Other failed credentials return unauthorized.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, maxLength: 64 }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Opaque access token valid for eight hours
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken, tokenType, expiresAt]
+                properties:
+                  accessToken: { type: string }
+                  tokenType: { type: string, const: Bearer }
+                  expiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/register:
+    post:
+      operationId: registerAccount
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 2, maxLength: 24 }
+                password:
+                  type: string
+                  format: password
+                  description: At least 12 characters and at most 72 UTF-8 bytes.
+                displayName: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        '201':
+          description: Standard user account created and an eight-hour session issued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/session:
+    delete:
+      operationId: revokeSession
+      responses:
+        '204': { description: The presented session has been revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/auth/reactivate-account:
+    post:
+      operationId: reactivateAccount
+      description: Restore a voluntarily deactivated account and issue a new session. Previously revoked sessions stay invalid.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountCredentials' }
+      responses:
+        '200':
+          description: Account restored and new session issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/account-appeals:
+    post:
+      operationId: submitAccountAppeal
+      description: Submit an appeal for the current administrator suspension. A repeated submission for the same suspension returns the original receipt.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/AccountCredentials' }
+                - required: [explanation]
+                  properties:
+                    explanation: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '202':
+          description: Appeal receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountAppealReceipt' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/account-appeals/status:
+    post:
+      operationId: getOwnAccountAppeal
+      description: Verify the appellant's password and read the appeal for the current suspension. An account restored by an administrator can read its most recent decision.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountCredentials' }
+      responses:
+        '200':
+          description: Latest appeal receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountAppealReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/me/data-export:
+    get:
+      operationId: exportAccountData
+      description: Read a point-in-time snapshot of the authenticated account's data. The export includes the avatar and work records with no media download URLs.
+      responses:
+        '200':
+          description: Account data attachment
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountDataExport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/me/deactivation:
+    post:
+      operationId: deactivateOwnAccount
+      description: Temporarily hide a standard account and its works, and revoke its active sessions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password }
+      responses:
+        '204': { description: Account deactivated and sessions revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/me/account:
+    delete:
+      operationId: deleteOwnAccount
+      description: Permanently close a standard account and queue the cleanup of its owned media after signed links expire.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, confirmation]
+              properties:
+                password: { type: string, format: password }
+                confirmation: { type: string, const: DELETE }
+      responses:
+        '204': { description: Account closed and owned media queued for cleanup. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/me/profile:
+    get:
+      operationId: getAccountProfile
+      responses:
+        '200': { $ref: '#/components/responses/AccountProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      operationId: updateAccountProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, displayName]
+              properties:
+                username: { type: string, minLength: 2, maxLength: 24 }
+                displayName: { type: string, minLength: 1, maxLength: 80 }
+                bio: { type: string, maxLength: 300 }
+                avatarUrl:
+                  type: [string, 'null']
+                  description: Cropped JPEG data URL, the current avatar URL, or an empty string to remove it. Null preserves the existing avatar.
+      responses:
+        '200': { $ref: '#/components/responses/AccountProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me/privacy:
+    put:
+      operationId: setAccountPrivacy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [privateAccount]
+              properties:
+                privateAccount: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/AccountProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/me/password:
+    put:
+      operationId: changeAccountPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, format: password }
+      responses:
+        '204': { description: Password changed and all sessions for the account revoked. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/public/accounts/{id}/avatars/{revision}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: revision, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getAccountAvatar
+      security: []
+      responses:
+        '200':
+          description: Current JPEG avatar for the requested revision.
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/admin/dashboard:
+    get:
+      operationId: getAdminDashboard
+      description: Current moderation and platform totals. Administrator role required.
+      responses:
+        '200':
+          description: Current account, work and report totals
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModerationDashboard' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/users:
+    parameters:
+      - { $ref: '#/components/parameters/AdminPage' }
+      - { $ref: '#/components/parameters/AdminPageSize' }
+      - { $ref: '#/components/parameters/AdminSearch' }
+    get:
+      operationId: listAdminAccounts
+      description: Administrator role required.
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [ALL, ACTIVE, SUSPENDED, DEACTIVATED], default: ALL }
+      responses:
+        '200':
+          description: Page of accounts
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/AdminPage' }
+                  - properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/AdminAccount' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/users/{accountId}/moderation:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: moderateAccount
+      description: Suspend or restore a standard account. Suspension revokes all sessions. Administrator role required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/ModerationChange' }
+                - properties:
+                    action: { type: string, enum: [SUSPEND, RESTORE] }
+      responses:
+        '200':
+          description: Current moderation state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAccount' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/posts:
+    parameters:
+      - { $ref: '#/components/parameters/AdminPage' }
+      - { $ref: '#/components/parameters/AdminPageSize' }
+      - { $ref: '#/components/parameters/AdminSearch' }
+    get:
+      operationId: listAdminWorks
+      description: Administrator role required.
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [ALL, PUBLISHED, DRAFT, REMOVED, PENDING_UPLOAD], default: ALL }
+      responses:
+        '200':
+          description: Page of works
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/AdminPage' }
+                  - properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/AdminWork' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/posts/{videoId}:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      operationId: getAdminWork
+      description: Administrator role required.
+      responses:
+        '200': { $ref: '#/components/responses/AdminWork' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/admin/posts/{videoId}/preview:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      operationId: previewAdminWork
+      description: Sign the confirmed media for review, including removed works. Administrator role required.
+      responses:
+        '200':
+          description: Private review links for the selected media type
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModerationPreview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/admin/posts/{videoId}/moderation:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    post:
+      operationId: moderateWork
+      description: Take down or restore a work as a draft. Administrator role required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/ModerationChange' }
+                - properties:
+                    action: { type: string, enum: [TAKE_DOWN, RESTORE] }
+      responses:
+        '200': { $ref: '#/components/responses/AdminWork' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/moderation/reports:
+    parameters:
+      - { $ref: '#/components/parameters/AdminPage' }
+      - { $ref: '#/components/parameters/AdminPageSize' }
+    get:
+      operationId: listContentReports
+      description: Administrator role required.
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [ALL, OPEN, DISMISSED, TAKEN_DOWN], default: OPEN }
+      responses:
+        '200':
+          description: Newest reports first within the given state
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/AdminPage' }
+                  - properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/ContentReport' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/moderation/reports/{reportId}/resolution:
+    parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: resolveContentReport
+      description: Dismiss a report or take down the specific reported publication. Administrator role required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, note]
+              properties:
+                action: { type: string, enum: [DISMISS, TAKE_DOWN] }
+                note: { $ref: '#/components/schemas/ModerationNote' }
+      responses:
+        '200':
+          description: Resolution, or the same result for an identical retry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentReport' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/moderation/actions:
+    parameters:
+      - { $ref: '#/components/parameters/AdminPage' }
+      - { $ref: '#/components/parameters/AdminPageSize' }
+    get:
+      operationId: listModerationAudit
+      description: Supply both target filters to scope the audit. Administrator role required.
+      parameters:
+        - name: targetType
+          in: query
+          schema: { type: string, enum: [WORK, ACCOUNT] }
+        - name: targetId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Most recent moderation actions first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/AdminPage' }
+                  - properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/ModerationAudit' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/ban-appeals:
+    parameters:
+      - { $ref: '#/components/parameters/AdminPage' }
+      - { $ref: '#/components/parameters/AdminPageSize' }
+    get:
+      operationId: listAccountAppeals
+      description: Administrator role required.
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [ALL, OPEN, APPROVED, REJECTED, SUPERSEDED], default: OPEN }
+      responses:
+        '200':
+          description: Paginated appeals, newest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/AdminPage' }
+                  - properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/AdminAccountAppeal' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/ban-appeals/{id}/decision:
+    post:
+      operationId: decideAccountAppeal
+      description: Record an appeal decision and audit. Approval restores the account's current administrator suspension.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state, note]
+              properties:
+                state: { type: string, enum: [APPROVED, REJECTED] }
+                note: { $ref: '#/components/schemas/ModerationNote' }
+      responses:
+        '200':
+          description: Appeal after the decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAccountAppeal' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/monitor:
+    get:
+      operationId: getAdminMonitor
+      parameters:
+        - name: minutes
+          in: query
+          schema: { type: integer, enum: [5, 15, 60], default: 15 }
+      responses:
+        '200':
+          description: Per-route rates and histogram estimates from Prometheus. Null indicates insufficient samples.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MonitorSnapshot' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503':
+          description: Monitoring data is temporarily unavailable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/videos:
+    get:
+      operationId: listMyVideos
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          description: Opaque nextCursor from the previous page
+          schema: { type: string }
+      responses:
+        '200':
+          description: Videos owned by the authenticated account, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/VideoListItem' } }
+                  nextCursor:
+                    type: [string, 'null']
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      operationId: registerVideo
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 140 }
+                tags: { $ref: '#/components/schemas/VideoTags' }
+      responses:
+        '201':
+          description: Registered video or original resource on an identical replay
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/videos/{videoId}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getVideo
+      responses:
+        '200':
+          description: Video visible to the authenticated owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/videos/overview:
+    get:
+      operationId: getStudioOverview
+      responses:
+        '200':
+          description: Creator totals and up to six most recently registered works
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudioOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/videos/{videoId}/metadata:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getEditableVideoMetadata
+      responses:
+        '200': { $ref: '#/components/responses/EditableVideo' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: replaceEditableVideoMetadata
+      description: Replaces owner-editable metadata and recomputes derived tags. An identical retry returns the current state. An earlier revision with different values produces a metadata_changed error.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetadataDraft' }
+      responses:
+        '200': { $ref: '#/components/responses/EditableVideo' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/videos/{videoId}/preview:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getStudioVideoPreview
+      responses:
+        '200':
+          description: Short-lived link to the confirmed source version, available to the owner
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [playbackUrl, expiresAt]
+                properties:
+                  playbackUrl: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/videos/{videoId}/uploads:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      operationId: createUpload
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sizeBytes, mediaType]
+              properties:
+                sizeBytes: { type: integer, minimum: 1, maximum: 67108864 }
+                mediaType: { type: string, const: video/mp4 }
+      responses:
+        '201':
+          description: Send the source as a PUT body to uploadUrl with the returned headers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uploadId, uploadUrl, requiredHeaders, expiresAt]
+                properties:
+                  uploadId: { type: string, format: uuid }
+                  uploadUrl: { type: string, format: uri }
+                  requiredHeaders:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Expired' }
+  /api/v1/uploads/{uploadId}/complete:
+    parameters:
+      - name: uploadId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: completeUpload
+      responses:
+        '200':
+          description: Confirmed source object and its immutable version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadCompletion'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Expired' }
+        '503':
+          description: Object storage is unavailable. The confirmation can be retried.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/videos/{videoId}/multipart-upload:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: inspectMultipartUpload
+      responses:
+        '200':
+          description: The owner's current session and verified part numbers.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MultipartProgress' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Expired' }
+        '503': { $ref: '#/components/responses/StorageUnavailable' }
+    put:
+      operationId: openMultipartUpload
+      description: Create or reopen the owner's multipart MP4 upload. An active upload can be reopened with the same file manifest.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sizeBytes, partChecksums]
+              properties:
+                sizeBytes: { type: integer, minimum: 1, maximum: 536870912 }
+                partChecksums:
+                  type: array
+                  minItems: 1
+                  maxItems: 64
+                  description: Ordered base64 SHA-256 digests, one per 8 MiB part. The final part may be smaller.
+                  items: { type: string, pattern: '^[A-Za-z0-9+/]{43}=$' }
+      responses:
+        '200':
+          description: Project upload ID and part numbers already verified in MinIO. A confirmed upload returns completed true.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MultipartProgress' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/StorageUnavailable' }
+  /api/v1/videos/{videoId}/multipart-upload/{uploadId}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+      - $ref: '#/components/parameters/MultipartUploadId'
+    delete:
+      operationId: discardMultipartUpload
+      description: Discard the specified unconfirmed multipart upload and its parts while keeping the video draft.
+      responses:
+        '204': { description: Pending multipart upload discarded or absent }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/StorageUnavailable' }
+  /api/v1/videos/{videoId}/multipart-upload/{uploadId}/parts/{partNumber}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+      - $ref: '#/components/parameters/MultipartUploadId'
+      - name: partNumber
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1, maximum: 64 }
+    post:
+      operationId: signMultipartPart
+      responses:
+        '200':
+          description: PUT the specified bytes directly to MinIO, using the returned headers. MinIO checks the length and SHA-256.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uploadUrl, requiredHeaders]
+                properties:
+                  uploadUrl: { type: string, format: uri }
+                  requiredHeaders:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Expired' }
+  /api/v1/videos/{videoId}/multipart-upload/{uploadId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+      - $ref: '#/components/parameters/MultipartUploadId'
+    post:
+      operationId: completeMultipartUpload
+      responses:
+        '200':
+          description: Confirmed source and immutable MinIO version. Repeated completion returns the same result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadCompletion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Expired' }
+        '503': { $ref: '#/components/responses/StorageUnavailable' }
+  /api/v1/videos/{videoId}/publication:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    put:
+      operationId: publishVideo
+      responses:
+        '200': { $ref: '#/components/responses/Publication' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Upload must be confirmed before publishing. A moderation takedown requires administrator restoration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      operationId: withdrawVideo
+      responses:
+        '200': { $ref: '#/components/responses/Publication' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/photos:
+    post:
+      operationId: registerPhotoPost
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PhotoRegistration' }
+      responses:
+        '201': { $ref: '#/components/responses/PhotoDraft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: Idempotency key was already used with different input }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/photos/{videoId}:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      operationId: readPhotoDraft
+      responses:
+        '200': { $ref: '#/components/responses/PhotoDraft' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/photos/{videoId}/slots/{position}/upload:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+      - { $ref: '#/components/parameters/PhotoPosition' }
+    post:
+      operationId: signPhotoUpload
+      responses:
+        '200':
+          description: URL and required headers for a direct MinIO PUT of the registered bytes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PhotoUpload' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/photos/{videoId}/complete:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    post:
+      operationId: completePhotoPost
+      responses:
+        '200': { $ref: '#/components/responses/PhotoDraft' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: An image is missing, the uploaded bytes do not match, or image decoding failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/StorageUnavailable' }
+  /api/v1/photos/{videoId}/preview:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      operationId: previewPhotoPost
+      responses:
+        '200': { $ref: '#/components/responses/PhotoGallery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/feed/{videoId}/photos:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      operationId: getPublishedPhotoGallery
+      security: [{}, { bearer: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/PhotoGallery' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/feed/{videoId}/photos/{position}:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+      - { $ref: '#/components/parameters/PhotoPosition' }
+    get:
+      operationId: redirectToPublishedPhoto
+      security: [{}, { bearer: [] }]
+      responses:
+        '307': { $ref: '#/components/responses/MediaRedirect' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/lives:
+    get:
+      operationId: listLiveRooms
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AdminPage' }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 24 }
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: following
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Visible rooms with an active publisher
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, hasNext]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/LiveRoom' } }
+                  page: { type: integer, minimum: 0 }
+                  hasNext: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      operationId: createLiveRoom
+      description: Returns the existing active room if the authenticated host already has one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LiveCreation' }
+      responses:
+        '200': { $ref: '#/components/responses/LiveRoom' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/LiveUnavailable' }
+  /api/v1/lives/capabilities:
+    get:
+      operationId: getLiveCapabilities
+      security: []
+      responses:
+        '200':
+          description: Media and recording availability and session limits
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [media, recording, hlsFallback, maxDurationMinutes, maxReplaySeconds]
+                properties:
+                  media: { type: boolean }
+                  recording: { type: boolean }
+                  hlsFallback: { type: boolean }
+                  maxDurationMinutes: { type: integer }
+                  maxReplaySeconds: { type: integer }
+  /api/v1/lives/{liveId}:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    get:
+      operationId: getLiveRoom
+      security: [{}, { bearer: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/LiveRoom' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/lives/{liveId}/start:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    post:
+      operationId: startLiveRoom
+      responses:
+        '200': { $ref: '#/components/responses/LiveRoom' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/LiveUnavailable' }
+  /api/v1/lives/{liveId}/end:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    post:
+      operationId: endLiveRoom
+      responses:
+        '200': { $ref: '#/components/responses/LiveRoom' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/lives/{liveId}/settings:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    patch:
+      operationId: changeLiveSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [allowComments]
+              properties:
+                allowComments: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/LiveRoom' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/lives/{liveId}/publish-credential:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    post:
+      operationId: issueLivePublishCredential
+      responses:
+        '200':
+          description: Single-use same-origin WHIP URL or indication that a publisher is already connected
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [whipUrl, expiresAt, activePublisher]
+                properties:
+                  whipUrl: { type: [string, 'null'], format: uri-reference }
+                  expiresAt: { type: [string, 'null'], format: date-time }
+                  activePublisher: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/LiveUnavailable' }
+  /api/v1/lives/{liveId}/playback:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    get:
+      operationId: getLivePlayback
+      security: [{}, { bearer: [] }]
+      responses:
+        '200':
+          description: Same-origin WHEP URL when the visible room is broadcasting
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [type, status, publishing, whepUrl, expiresAt, interrupted]
+                properties:
+                  type: { type: string, const: webrtc }
+                  status: { $ref: '#/components/schemas/LiveStatus' }
+                  publishing: { type: boolean }
+                  whepUrl: { type: [string, 'null'], format: uri-reference }
+                  expiresAt: { type: [string, 'null'], format: date-time }
+                  interrupted: { type: boolean }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/LiveUnavailable' }
+  /api/v1/lives/{liveId}/stats:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    get:
+      operationId: getLiveStats
+      security: [{}, { bearer: [] }]
+      responses:
+        '200':
+          description: Current media and interaction counters for a visible room
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, publishing, viewerCount, likeCount, allowComments, endReason]
+                properties:
+                  status: { $ref: '#/components/schemas/LiveStatus' }
+                  publishing: { type: boolean }
+                  viewerCount: { type: integer, minimum: 0 }
+                  likeCount: { type: integer, format: int64, minimum: 0 }
+                  allowComments: { type: boolean }
+                  endReason: { type: [string, 'null'] }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/lives/{liveId}/comments:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    get:
+      operationId: listLiveComments
+      security: [{}, { bearer: [] }]
+      parameters:
+        - name: afterId
+          in: query
+          schema: { type: integer, format: int64, minimum: 0 }
+        - name: beforeId
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 30 }
+      responses:
+        '200':
+          description: Chronological page of live comments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/LiveComment' } }
+                  hasMore: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: postLiveComment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content, clientId]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 150 }
+                clientId: { type: string, pattern: '^[A-Za-z0-9._:-]{1,100}$' }
+      responses:
+        '200':
+          description: Committed message, including an identical retry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LiveComment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/lives/{liveId}/likes:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    post:
+      operationId: sendLiveLikes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [count]
+              properties:
+                count: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '200':
+          description: Updated cumulative live likes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [likeCount]
+                properties:
+                  likeCount: { type: integer, format: int64, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/lives/{liveId}/analytics:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    get:
+      operationId: getLiveAnalytics
+      responses:
+        '200':
+          description: Host-only aggregate counters for an ended room
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LiveAnalytics' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/lives/{liveId}/replay:
+    parameters: [{ $ref: '#/components/parameters/LiveId' }]
+    get:
+      operationId: getLiveReplay
+      security: [{}, { bearer: [] }]
+      responses:
+        '200':
+          description: Host archive status or permitted versioned MP4 replay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LiveReplay' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/feed:
+    get:
+      operationId: getPublishedVideos
+      security: [{}, { bearer: [] }]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          description: Opaque nextCursor returned by the feed
+          schema: { type: string }
+        - name: startAt
+          in: query
+          description: Begin at this accessible published video, followed by older public videos. Use it for the first page in place of cursor.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Published works ordered by publication time and ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/FeedVideo' }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/authors/{username}:
+    parameters:
+      - { $ref: '#/components/parameters/AuthorUsername' }
+    get:
+      operationId: getPublicAuthor
+      security: [{}, { bearer: [] }]
+      responses:
+        '200':
+          description: Public author statistics and follow state for the current viewer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicAuthor' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/authors/{username}/videos:
+    parameters:
+      - { $ref: '#/components/parameters/AuthorUsername' }
+    get:
+      operationId: getPublicAuthorVideos
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+        - { $ref: '#/components/parameters/DiscoveryCursor' }
+      responses:
+        '200':
+          description: The author's videos visible to the viewer, ordered by publication time
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublishedPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/authors/{username}/followers:
+    parameters:
+      - { $ref: '#/components/parameters/AuthorUsername' }
+    get:
+      operationId: getAuthorFollowers
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+        - { $ref: '#/components/parameters/DiscoveryCursor' }
+      responses:
+        '200':
+          description: Public accounts following the author in username order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/authors/{username}/following:
+    parameters:
+      - { $ref: '#/components/parameters/AuthorUsername' }
+    get:
+      operationId: getAuthorFollowing
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+        - { $ref: '#/components/parameters/DiscoveryCursor' }
+      responses:
+        '200':
+          description: Public accounts followed by the author in username order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/me/following/{authorId}:
+    parameters:
+      - name: authorId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      operationId: followAuthor
+      responses:
+        '200':
+          description: Resulting membership and follower count
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowState' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: unfollowAuthor
+      responses:
+        '200':
+          description: Resulting membership and follower count
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FollowState' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/feed/following:
+    get:
+      operationId: getFollowingFeed
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+        - { $ref: '#/components/parameters/DiscoveryCursor' }
+      responses:
+        '200':
+          description: Public videos by currently followed accounts, newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublishedPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/discovery/creators:
+    get:
+      operationId: suggestCreators
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+      responses:
+        '200':
+          description: Public authors with videos that the viewer does not follow
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PublicAuthor' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/discovery/search:
+    get:
+      operationId: searchDiscovery
+      security: [{}, { bearer: [] }]
+      parameters:
+        - name: q
+          in: query
+          description: Literal substring in titles, tags and usernames
+          schema: { type: string, maxLength: 200 }
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+        - { $ref: '#/components/parameters/DiscoveryCursor' }
+      responses:
+        '200':
+          description: Matched authors and topics with a cursor for further video results
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiscoveryResults' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/v1/discovery/topics:
+    get:
+      operationId: getDiscoveryTopics
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+      responses:
+        '200':
+          description: Topics ordered by number of published videos
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DiscoveryTopic' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/v1/discovery/topics/{tag}:
+    get:
+      operationId: getTopicVideos
+      security: [{}, { bearer: [] }]
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          schema: { type: string, maxLength: 33 }
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+        - { $ref: '#/components/parameters/DiscoveryCursor' }
+      responses:
+        '200':
+          description: Topic count and public videos, including an empty page when there are no matches
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TopicPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/v1/me/follow-requests:
+    get:
+      operationId: listIncomingFollowRequests
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Pending requests for the authenticated account with the next cursor if available.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, username, displayName]
+                      properties:
+                        id: { type: string, format: uuid }
+                        username: { type: string }
+                        displayName: { type: string }
+                        avatarUrl: { type: [string, 'null'] }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/me/follow-requests/{followerId}:
+    parameters:
+      - { name: followerId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: approveFollowRequest
+      responses:
+        '204': { description: Any pending request from this account has been approved. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      operationId: declineFollowRequest
+      responses:
+        '204': { description: Any pending request from this account has been declined. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/discovery/trending:
+    get:
+      operationId: getTrendingVideos
+      description: The rank order uses a short-lived snapshot. Public visibility and counts are checked when serving the response.
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+      responses:
+        '200':
+          description: Published videos from the last seven days ranked by likes plus twice bookmarks and comments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/FeedVideo' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/v1/studio/inspiration:
+    get:
+      operationId: getStudioInspiration
+      description: Up to 24 public works from the seven-day ranking and 20 topics ordered by number of publicly visible works. Each work includes the authenticated account's bookmark state.
+      responses:
+        '200':
+          description: Current public work ranking, topics and private bookmark flags
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [works, topics]
+                properties:
+                  works:
+                    type: array
+                    maxItems: 24
+                    items:
+                      type: object
+                      required: [video, saved]
+                      properties:
+                        video: { $ref: '#/components/schemas/FeedVideo' }
+                        saved: { type: boolean }
+                  topics:
+                    type: array
+                    maxItems: 20
+                    items: { $ref: '#/components/schemas/DiscoveryTopic' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/feed/{videoId}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getPublishedVideo
+      security: [{}, { bearer: [] }]
+      responses:
+        '200':
+          description: Metadata and counts for a single published video
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedVideo' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/me/bookmarks:
+    get:
+      operationId: listMyBookmarks
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          description: Opaque nextCursor returned by this account's bookmark list
+          schema: { type: string }
+      responses:
+        '200':
+          description: The authenticated account's published bookmarks ordered by saved time and video ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [video, savedAt]
+                      properties:
+                        video: { $ref: '#/components/schemas/FeedVideo' }
+                        savedAt: { type: string, format: date-time }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/videos/{videoId}/processing:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getMediaProcessing
+      responses:
+        '200':
+          description: The owner's latest processing state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaProcessing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/videos/{videoId}/processing/retry:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      operationId: retryMediaProcessing
+      responses:
+        '200':
+          description: Retry a failed job against the same source version or return the current active or ready job
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaProcessing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503':
+          description: Media processing is disabled in this deployment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/feed/{videoId}/playback:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getPlaybackLink
+      security: [{}, { bearer: [] }]
+      parameters:
+        - name: format
+          in: query
+          description: Prefer HLS when ready for a public account. Views authorized to access a private-account video get a signed MP4 URL.
+          schema: { type: string, enum: [hls] }
+      responses:
+        '200':
+          description: Short-lived original MP4 address or ready HLS playlist and cover URLs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [playbackUrl]
+                properties:
+                  playbackUrl: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+                  posterUrl: { type: string, format: uri }
+                oneOf:
+                  - required: [expiresAt]
+                  - required: [posterUrl]
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/feed/{videoId}/hls/master.m3u8:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getHlsMaster
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/MediaPlaylist' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/feed/{videoId}/hls/{level}/{file}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+      - name: level
+        in: path
+        required: true
+        schema: { type: string, enum: [low, high] }
+      - name: file
+        in: path
+        required: true
+        schema: { type: string, pattern: '^(index\.m3u8|segment-[0-9]{5}\.ts)$' }
+    get:
+      operationId: getHlsRenditionFile
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/MediaPlaylist' }
+        '307': { $ref: '#/components/responses/MediaRedirect' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/StorageUnavailable' }
+  /api/v1/feed/{videoId}/hls/cover.jpg:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getVideoCover
+      security: []
+      responses:
+        '307': { $ref: '#/components/responses/MediaRedirect' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/feed/{videoId}/reports:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    post:
+      operationId: submitContentReport
+      description: Report an accessible published work. Repeat reports by the same account return the original receipt for this publication.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { $ref: '#/components/schemas/ModerationNote' }
+      responses:
+        '202':
+          description: Report received
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/feed/{videoId}/interactions:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: getMyVideoInteractions
+      responses:
+        '200': { $ref: '#/components/responses/InteractionState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/feed/{videoId}/likes:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    put:
+      operationId: likeVideo
+      description: Idempotently set the authenticated account's like on a published video.
+      responses:
+        '200': { $ref: '#/components/responses/InteractionState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/InteractionBusy' }
+    delete:
+      operationId: unlikeVideo
+      responses:
+        '200': { $ref: '#/components/responses/InteractionState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/InteractionBusy' }
+  /api/v1/feed/{videoId}/bookmarks:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    put:
+      operationId: bookmarkVideo
+      description: Idempotently set the authenticated account's bookmark on a published video.
+      responses:
+        '200': { $ref: '#/components/responses/InteractionState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/InteractionBusy' }
+    delete:
+      operationId: unbookmarkVideo
+      responses:
+        '200': { $ref: '#/components/responses/InteractionState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/InteractionBusy' }
+  /api/v1/feed/{videoId}/comments:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      operationId: listVideoComments
+      security: [{}, { bearer: [] }]
+      parameters:
+        - name: parentId
+          in: query
+          description: Include this top-level comment ID to list its replies. Omit it to list top-level comments.
+          schema: { type: string, format: uuid }
+        - name: cursor
+          in: query
+          description: Opaque nextCursor from the same list.
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Comments or replies, most recent first, and the total number of active comments and replies.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, commentCount]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/VideoComment' }
+                  nextCursor: { type: [string, 'null'] }
+                  commentCount: { type: integer, format: int64, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createVideoComment
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 500 }
+                parentId: { type: [string, 'null'], format: uuid }
+      responses:
+        '201':
+          description: Created comment or the original comment for a repeated request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comment, commentCount]
+                properties:
+                  comment: { $ref: '#/components/schemas/VideoComment' }
+                  commentCount: { type: integer, format: int64, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/feed/{videoId}/comments/{commentId}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+      - name: commentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: deleteVideoComment
+      responses:
+        '200':
+          description: The authenticated account's comment is deleted. Other authors' replies remain visible.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [commentCount]
+                properties:
+                  commentCount: { type: integer, format: int64, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/feed/friends:
+    get:
+      operationId: getFriendsFeed
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+        - { $ref: '#/components/parameters/DiscoveryCursor' }
+      responses:
+        '200': { description: Viewable published videos by mutual followers, content: { application/json: { schema: { $ref: '#/components/schemas/PublishedPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/me/friends:
+    get:
+      operationId: listFriends
+      parameters:
+        - { $ref: '#/components/parameters/DiscoveryLimit' }
+        - { name: cursor, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Mutual followers ordered by account ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SocialActor' } }
+                  nextCursor: { type: [string, 'null'], format: uuid }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      parameters:
+        - { name: filter, in: query, schema: { type: string, enum: [all, likes, comments, mentions, followers], default: all } }
+        - { $ref: '#/components/parameters/SocialCursor' }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Visible activity newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, systemInboxPreview]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ActivityItem' } }
+                  nextCursor: { type: [integer, 'null'], format: int64 }
+                  systemInboxPreview: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/notifications/system:
+    get:
+      operationId: listSystemNotifications
+      responses:
+        '200':
+          description: Latest 50 media processing outcomes owned by the account
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, category, title, body, createdAt]
+                      properties:
+                        id: { type: integer, format: int64 }
+                        category: { type: string, const: system }
+                        title: { type: string }
+                        body: { type: string }
+                        createdAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/notifications/unread-count:
+    get:
+      operationId: countUnreadNotifications
+      responses:
+        '200': { $ref: '#/components/responses/UnreadCount' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/notifications/{id}/read:
+    parameters:
+      - { $ref: '#/components/parameters/SocialId' }
+    post:
+      operationId: markNotificationRead
+      responses:
+        '204': { description: Read status recorded for a notification owned by the caller if present }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/notifications/read:
+    post:
+      operationId: markNotificationsRead
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 50, items: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '204': { description: Read status recorded for caller's matching notifications }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/chat/conversations/direct/{peer}:
+    parameters:
+      - { name: peer, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: openDirectConversation
+      responses:
+        '200': { $ref: '#/components/responses/ChatConversation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/chat/conversations:
+    get:
+      operationId: listChatConversations
+      parameters:
+        - { $ref: '#/components/parameters/SocialCursor' }
+        - { $ref: '#/components/parameters/ChatLimit' }
+      responses:
+        '200':
+          description: Current user's visible conversations ordered by descending ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ChatConversation' } }
+                  nextCursor: { type: [integer, 'null'], format: int64 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/chat/unread-count:
+    get:
+      operationId: countUnreadMessages
+      responses:
+        '200': { $ref: '#/components/responses/UnreadCount' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/chat/conversations/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/SocialId' }
+    get:
+      operationId: getChatConversation
+      responses:
+        '200': { $ref: '#/components/responses/ChatConversation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/chat/conversations/{id}/messages:
+    parameters:
+      - { $ref: '#/components/parameters/SocialId' }
+    get:
+      operationId: listChatMessages
+      description: Returns messages in ascending sequence. Provide at most one cursor. Without a cursor returns the latest page.
+      parameters:
+        - { $ref: '#/components/parameters/ChatLimit' }
+        - { name: before, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: after, in: query, schema: { type: integer, format: int64, minimum: 0 } }
+      responses:
+        '200':
+          description: Visible conversation history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, hasMore]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ChatMessage' } }
+                  nextCursor: { type: [integer, 'null'], format: int64 }
+                  hasMore: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: sendChatMessage
+      description: Send text or attach a completed upload in an accepted conversation. An idempotent retry returns the original message.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              anyOf:
+                - required: [content]
+                  properties:
+                    content: { minLength: 1 }
+                - required: [attachmentId]
+              properties:
+                content: { type: string, maxLength: 1000 }
+                attachmentId: { type: string, format: uuid }
+      responses:
+        '201': { description: New or previously committed message, content: { application/json: { schema: { $ref: '#/components/schemas/ChatMessage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/StorageUnavailable' }
+  /api/v1/chat/conversations/{id}/attachments:
+    parameters:
+      - { $ref: '#/components/parameters/SocialId' }
+    post:
+      operationId: reserveChatAttachment
+      description: Reserve a temporary upload in an accepted conversation. Send the file directly to the supplied URL with all required headers, then pass the ID to sendChatMessage.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, mediaType, sizeBytes, sha256]
+              properties:
+                fileName: { type: string, minLength: 1, maxLength: 180 }
+                mediaType: { $ref: '#/components/schemas/ChatAttachmentType' }
+                sizeBytes: { type: integer, minimum: 1, maximum: 33554432 }
+                sha256: { type: string, minLength: 44, maxLength: 44, contentEncoding: base64 }
+      responses:
+        '201':
+          description: Temporary direct upload
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, uploadUrl, requiredHeaders, expiresAt]
+                properties:
+                  id: { type: string, format: uuid }
+                  uploadUrl: { type: string, format: uri }
+                  requiredHeaders: { type: object, additionalProperties: { type: array, items: { type: string } } }
+                  expiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/chat/conversations/{id}/attachments/{attachmentId}:
+    parameters:
+      - { $ref: '#/components/parameters/SocialId' }
+      - name: attachmentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: downloadChatAttachment
+      description: Stream the stored version when the authenticated participant can read its message.
+      responses:
+        '200':
+          description: Attachment bytes with a private Content-Disposition header and no-store cache policy
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            video/mp4: { schema: { type: string, format: binary } }
+            application/pdf: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/StorageUnavailable' }
+  /api/v1/chat/conversations/{id}/read:
+    parameters:
+      - { $ref: '#/components/parameters/SocialId' }
+    post:
+      operationId: markChatRead
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Omitting through uses the current conversation position.
+              properties:
+                through: { type: integer, format: int64, minimum: 0 }
+      responses:
+        '204': { description: Caller read position advanced }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/chat/conversations/{id}/{action}:
+    parameters:
+      - { $ref: '#/components/parameters/SocialId' }
+      - name: action
+        in: path
+        required: true
+        schema: { type: string, enum: [pin, unpin, mute, unmute, accept, reject, delete] }
+    post:
+      operationId: updateChatConversation
+      description: Preferences and removal apply to the caller's inbox. Only the recipient can respond to a message request.
+      responses:
+        '200': { $ref: '#/components/responses/ChatConversation' }
+        '204': { description: Request decided or conversation removed for the caller }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/studio/comments:
+    get:
+      operationId: listStudioComments
+      description: Lists comments and retained discussion roots for the caller's own works. Optional work and discussion filters use the same cursor contract.
+      parameters:
+        - { name: videoId, in: query, schema: { type: string, format: uuid } }
+        - { name: thread, in: query, schema: { type: string, format: uuid }, description: Root comment ID. Requires videoId. }
+        - { name: query, in: query, schema: { type: string, maxLength: 120 }, description: Literal substring of comment text or work title or username }
+        - { name: postedBy, in: query, schema: { type: string, enum: [all, followers, non_followers, creator], default: all } }
+        - { name: replyStatus, in: query, schema: { type: string, enum: [all, replied, unreplied], default: all }, description: Creator replies to audience root comments }
+        - { name: followerBands, in: query, schema: { type: string }, description: Comma-separated ranges lt5k or 5k10k or 10k100k or gte100k }
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: Inclusive lower time bound }
+        - { name: until, in: query, schema: { type: string, format: date-time }, description: Exclusive upper time bound }
+        - { name: sort, in: query, schema: { type: string, enum: [latest, oldest], default: latest } }
+        - { name: cursor, in: query, schema: { type: string, pattern: '^[1-9][0-9]*$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: One page of matching Studio comments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, work]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/StudioComment' } }
+                  nextCursor: { type: [string, 'null'] }
+                  work:
+                    type: [object, 'null']
+                    description: Selected work for a scoped request
+                    required: [id, title, published]
+                    properties:
+                      id: { type: string, format: uuid }
+                      title: { type: string }
+                      published: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/studio/comments/{videoId}:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    post:
+      operationId: replyToStudioComment
+      description: Adds an idempotent creator reply to an active root comment on the caller's published work.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parentId, content]
+              properties:
+                parentId: { type: string, format: uuid }
+                content: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '201':
+          description: Persisted reply and current number of active comments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comment, commentCount]
+                properties:
+                  comment: { $ref: '#/components/schemas/VideoComment' }
+                  commentCount: { type: integer, format: int64, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/studio/comments/{videoId}/{commentId}:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+      - { $ref: '#/components/parameters/StudioCommentId' }
+    delete:
+      operationId: deleteStudioComment
+      description: Removes the selected comment on an owned work and retains any replies.
+      responses:
+        '200':
+          description: Current number of active comments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [commentCount]
+                properties:
+                  commentCount: { type: integer, format: int64, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/studio/comments/{videoId}/{commentId}/heart:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+      - { $ref: '#/components/parameters/StudioCommentId' }
+    put:
+      operationId: heartStudioComment
+      responses:
+        '200': { $ref: '#/components/responses/CreatorHeart' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      operationId: unheartStudioComment
+      responses:
+        '200': { $ref: '#/components/responses/CreatorHeart' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/feed/{videoId}/telemetry/playback:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    post:
+      operationId: recordPlaybackSample
+      security:
+        - {}
+        - bearer: []
+      description: Records a cumulative playback sample. A playback ID counts once per video. The first eligible sample determines the UTC date, source and audience. Source and audience stay fixed across retries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playbackId, watchedMs, source]
+              properties:
+                playbackId: { type: string, format: uuid }
+                watchedMs: { type: integer, minimum: 1, maximum: 3600000 }
+                durationMs: { type: [integer, 'null'], minimum: 1, maximum: 3600000 }
+                ended: { type: boolean, default: false }
+                source: { type: string, enum: [foryou, following, friends, profile, search, explore, topic, share, direct, other] }
+      responses:
+        '204': { description: Accepted sample or a no-op below the viewing threshold or by the creator }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/feed/{videoId}/telemetry/share:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    post:
+      operationId: recordShareAction
+      security:
+        - {}
+        - bearer: []
+      description: Records a successful share action once per video and share ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shareId, method]
+              properties:
+                shareId: { type: string, format: uuid }
+                method: { type: string, enum: [copy, message] }
+      responses:
+        '204': { description: Accepted share or duplicate response }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/studio/analytics:
+    get:
+      operationId: getCreatorAnalytics
+      parameters:
+        - { $ref: '#/components/parameters/AnalyticsDays' }
+      responses:
+        '200': { $ref: '#/components/responses/CreatorAnalytics' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/studio/analytics/videos/{videoId}:
+    parameters:
+      - { $ref: '#/components/parameters/VideoId' }
+    get:
+      operationId: getWorkAnalytics
+      parameters:
+        - { $ref: '#/components/parameters/AnalyticsDays' }
+      responses:
+        '200': { $ref: '#/components/responses/CreatorAnalytics' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    LiveId:
+      name: liveId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AdminPage:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    AdminPageSize:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    AdminSearch:
+      name: query
+      in: query
+      schema: { type: string, maxLength: 140 }
+    AnalyticsDays:
+      name: days
+      in: query
+      schema: { type: integer, enum: [7, 28, 60, 90], default: 7 }
+    StudioCommentId:
+      name: commentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SocialId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    SocialCursor:
+      name: cursor
+      in: query
+      schema: { type: integer, format: int64, minimum: 1 }
+    ChatLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 50 }
+    AuthorUsername:
+      name: username
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    DiscoveryLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50 }
+    DiscoveryCursor:
+      name: cursor
+      in: query
+      description: Use nextCursor from the previous page of this list
+      schema: { type: string }
+    MultipartUploadId:
+      name: uploadId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Scoped to the authenticated account and operation
+      schema: { type: string, pattern: '^[A-Za-z0-9._:-]{1,128}$' }
+    VideoId:
+      name: videoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PhotoPosition:
+      name: position
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 9 }
+  responses:
+    LiveRoom:
+      description: Current live room
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LiveRoom' }
+    LiveUnavailable:
+      description: The live media service is temporarily unavailable
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    AdminWork:
+      description: Current administrator view of a work
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AdminWork' }
+    PhotoDraft:
+      description: Creator-owned photo post with the ordered upload manifest
+      headers:
+        Location:
+          description: Draft endpoint returned on registration
+          schema: { type: string, format: uri-reference }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/PhotoDraft' }
+    PhotoGallery:
+      description: Ordered signed URLs pinned to the confirmed object versions
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/PhotoGallery' }
+    CreatorAnalytics:
+      description: Current UTC report for the authenticated creator or owned work
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CreatorAnalytics' }
+    CreatorHeart:
+      description: Current creator heart state for an active comment on an owned work
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [heartedByCreator]
+            properties:
+              heartedByCreator: { type: boolean }
+    EditableVideo:
+      description: Creator metadata and current revision
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/EditableVideo' }
+    UnreadCount:
+      description: Current caller unread count
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [count]
+            properties:
+              count: { type: integer, format: int64, minimum: 0 }
+    ChatConversation:
+      description: Participant view of the conversation
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ChatConversation' }
+    MediaPlaylist:
+      description: VOD HLS playlist for a published and processed video
+      content:
+        application/vnd.apple.mpegurl:
+          schema: { type: string }
+    MediaRedirect:
+      description: Short-lived signed MinIO location for a cover image or video segment
+      headers:
+        Location:
+          schema: { type: string, format: uri }
+    StorageUnavailable:
+      description: MinIO is temporarily unavailable. Retry the request.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InteractionState:
+      description: The authenticated account's interaction state and the video's current public totals, including committed changes awaiting aggregation
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [liked, bookmarked, likeCount, bookmarkCount]
+            properties:
+              liked: { type: boolean }
+              bookmarked: { type: boolean }
+              likeCount: { type: integer, format: int64, minimum: 0 }
+              bookmarkCount: { type: integer, format: int64, minimum: 0 }
+    InteractionBusy:
+      description: Concurrent updates prevented the interaction transaction from completing. Retry the same idempotent request.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Request quota has been used. The operation can be attempted again after the wait in Retry-After.
+      headers:
+        Retry-After:
+          description: Seconds until the current quota window expires.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Publication:
+      description: Current publication state of the authenticated owner's video
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [videoId, publishedAt]
+            properties:
+              videoId: { type: string, format: uuid }
+              publishedAt: { type: [string, 'null'], format: date-time }
+    BadRequest:
+      description: Invalid request body, query parameter, or required header
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    AccountProfile:
+      description: The authenticated account's current profile and service-controlled role.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AccountProfile' }
+    Forbidden:
+      description: The authenticated account cannot perform this action.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Credentials or Bearer token are missing or invalid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: The resource is unavailable to the authenticated account
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Conflicting idempotency key, object state, or video state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Expired:
+      description: The upload session expired. Create a new session to retry.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    LiveStatus:
+      type: string
+      enum: [CREATED, LIVE, ENDED]
+    LiveCreation:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: string, maxLength: 500 }
+        category: { type: string, enum: [gaming, freefire, pubg, lifestyle, music, outdoor, chat, food], default: chat }
+        visibility: { type: string, enum: [PUBLIC, FOLLOWERS, FRIENDS], default: PUBLIC }
+        allowComments: { type: boolean, default: true }
+        recordingEnabled: { type: boolean, default: false }
+    LiveActor:
+      type: object
+      required: [id, username, displayName, avatarUrl]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        avatarUrl: { type: [string, 'null'], format: uri-reference }
+    LiveRoom:
+      allOf:
+        - $ref: '#/components/schemas/LiveCreation'
+        - type: object
+          required: [id, status, publishing, host, isOwner, isFollowing, startedAt, endedAt, viewerCount, peakViewerCount, likeCount]
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/LiveStatus' }
+            publishing: { type: boolean }
+            host: { $ref: '#/components/schemas/LiveActor' }
+            isOwner: { type: boolean }
+            isFollowing: { type: boolean }
+            startedAt: { type: [string, 'null'], format: date-time }
+            endedAt: { type: [string, 'null'], format: date-time }
+            endReason: { type: [string, 'null'] }
+            viewerCount: { type: integer, minimum: 0 }
+            peakViewerCount: { type: integer, minimum: 0 }
+            likeCount: { type: integer, format: int64, minimum: 0 }
+            replayId: { type: [string, 'null'], format: uuid }
+            replayState: { type: [string, 'null'], enum: [RECORDING, PROCESSING, READY, FAILED, null] }
+            replaySeconds: { type: [number, 'null'] }
+            playback:
+              type: object
+              properties:
+                type: { type: string, const: webrtc }
+    LiveComment:
+      type: object
+      required: [id, content, clientId, createdAt, author]
+      properties:
+        id: { type: integer, format: int64 }
+        content: { type: string }
+        clientId: { type: string }
+        createdAt: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/LiveActor' }
+    LiveAnalytics:
+      type: object
+      required: [liveId, durationSeconds, uniqueViewers, totalWatchSeconds, averageWatchSeconds, averageViewers, peakViewers, likeCount, commentCount, reconnectCount, endReason]
+      properties:
+        liveId: { type: string, format: uuid }
+        durationSeconds: { type: integer, minimum: 0 }
+        uniqueViewers: { type: integer, minimum: 0 }
+        totalWatchSeconds: { type: number, minimum: 0 }
+        averageWatchSeconds: { type: number, minimum: 0 }
+        averageViewers: { type: number, minimum: 0 }
+        peakViewers: { type: integer, minimum: 0 }
+        likeCount: { type: integer, format: int64, minimum: 0 }
+        commentCount: { type: integer, format: int64, minimum: 0 }
+        reconnectCount: { type: integer, minimum: 0 }
+        endReason: { type: [string, 'null'] }
+    LiveReplay:
+      type: object
+      required: [liveId, title, status, isOwner, published, videoId, authorUsername, playbackUrl, thumbnailUrl, durationSeconds, liveStartedAt, liveEndedAt, failureReason, expiresAt]
+      properties:
+        liveId: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: string, enum: [RECORDING, PROCESSING, READY, FAILED] }
+        isOwner: { type: boolean }
+        published: { type: boolean }
+        videoId: { type: [string, 'null'], format: uuid }
+        authorUsername: { type: string }
+        playbackUrl: { type: [string, 'null'], format: uri }
+        thumbnailUrl: { type: [string, 'null'], format: uri-reference }
+        durationSeconds: { type: [number, 'null'], minimum: 0 }
+        liveStartedAt: { type: [string, 'null'], format: date-time }
+        liveEndedAt: { type: [string, 'null'], format: date-time }
+        failureReason: { type: [string, 'null'] }
+        expiresAt: { type: [string, 'null'], format: date-time }
+    AdminPage:
+      type: object
+      required: [items, total, hasNext]
+      properties:
+        items: { type: array }
+        total: { type: integer, format: int64, minimum: 0 }
+        hasNext: { type: boolean }
+    ModerationNote:
+      type: string
+      minLength: 1
+      maxLength: 500
+    ModerationChange:
+      type: object
+      required: [action, note, revision]
+      properties:
+        action: { type: string }
+        note: { $ref: '#/components/schemas/ModerationNote' }
+        revision: { type: integer, format: int64, minimum: 0 }
+    ModerationDashboard:
+      type: object
+      required: [accounts, suspendedAccounts, works, removedWorks, openReports, resolvedReports]
+      properties:
+        accounts: { type: integer, format: int64 }
+        suspendedAccounts: { type: integer, format: int64 }
+        works: { type: integer, format: int64 }
+        removedWorks: { type: integer, format: int64 }
+        openReports: { type: integer, format: int64 }
+        resolvedReports: { type: integer, format: int64 }
+    AdminWork:
+      type: object
+      required: [id, title, description, mediaKind, status, createdAt, publishedAt, removedAt, revision, authorId, authorUsername, authorSuspendedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        mediaKind: { $ref: '#/components/schemas/MediaKind' }
+        status: { type: string, enum: [PENDING_UPLOAD, UPLOADED] }
+        createdAt: { type: [string, 'null'], format: date-time }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        removedAt: { type: [string, 'null'], format: date-time }
+        revision: { type: integer, format: int64, minimum: 0 }
+        authorId: { type: string, format: uuid }
+        authorUsername: { type: string }
+        authorSuspendedAt: { type: [string, 'null'], format: date-time }
+    AdminAccount:
+      type: object
+      required: [id, username, displayName, role, privateAccount, suspendedAt, revision]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        role: { type: string, enum: [USER, ADMIN] }
+        privateAccount: { type: boolean }
+        suspendedAt: { type: [string, 'null'], format: date-time }
+        deactivatedAt: { type: [string, 'null'], format: date-time }
+        revision: { type: integer, format: int64, minimum: 0 }
+    AccountAppealReceipt:
+      type: object
+      required: [id, state, submittedAt, decidedAt, decisionNote]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [OPEN, APPROVED, REJECTED, SUPERSEDED] }
+        submittedAt: { type: string, format: date-time }
+        decidedAt: { type: [string, 'null'], format: date-time }
+        decisionNote: { type: [string, 'null'], maxLength: 500 }
+    AdminAccountAppeal:
+      allOf:
+        - { $ref: '#/components/schemas/AccountAppealReceipt' }
+        - type: object
+          required: [accountId, username, revision, explanation]
+          properties:
+            accountId: { type: string, format: uuid }
+            username: { type: string }
+            revision: { type: integer, format: int64, minimum: 1 }
+            explanation: { type: string, maxLength: 1000 }
+    ContentReport:
+      type: object
+      required: [id, workId, title, mediaKind, reporter, publicationAt, reason, state, createdAt, resolvedAt, reviewer, resolutionNote]
+      properties:
+        id: { type: string, format: uuid }
+        workId: { type: string, format: uuid }
+        title: { type: string }
+        mediaKind: { $ref: '#/components/schemas/MediaKind' }
+        reporter: { type: string }
+        publicationAt: { type: string, format: date-time }
+        reason: { $ref: '#/components/schemas/ModerationNote' }
+        state: { type: string, enum: [OPEN, DISMISSED, TAKEN_DOWN] }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, 'null'], format: date-time }
+        reviewer: { type: [string, 'null'] }
+        resolutionNote: { type: [string, 'null'] }
+    ModerationAudit:
+      type: object
+      required: [id, actor, targetType, targetId, reportId, action, note, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        actor: { type: string }
+        targetType: { type: string, enum: [WORK, ACCOUNT] }
+        targetId: { type: string, format: uuid }
+        reportId: { type: [string, 'null'], format: uuid }
+        action: { type: string, enum: [WORK_REMOVED, WORK_RESTORED, REPORT_DISMISSED, ACCOUNT_SUSPENDED, ACCOUNT_RESTORED, ACCOUNT_APPEAL_APPROVED, ACCOUNT_APPEAL_REJECTED] }
+        note: { $ref: '#/components/schemas/ModerationNote' }
+        createdAt: { type: string, format: date-time }
+    ModerationPreview:
+      type: object
+      required: [mediaKind, video, gallery]
+      properties:
+        mediaKind: { $ref: '#/components/schemas/MediaKind' }
+        video:
+          type: [object, 'null']
+          required: [playbackUrl, expiresAt]
+          properties:
+            playbackUrl: { type: string, format: uri }
+            expiresAt: { type: string, format: date-time }
+        gallery:
+          oneOf:
+            - { $ref: '#/components/schemas/PhotoGallery' }
+            - { type: 'null' }
+    AnalyticsStats:
+      type: object
+      required: [plays, watchedMs, completed, likes, bookmarks, comments, shares, follows]
+      properties:
+        plays: { type: integer, format: int64, minimum: 0 }
+        watchedMs: { type: integer, format: int64, minimum: 0 }
+        completed: { type: integer, format: int64, minimum: 0 }
+        likes: { type: integer, format: int64, minimum: 0 }
+        bookmarks: { type: integer, format: int64, minimum: 0 }
+        comments: { type: integer, format: int64, minimum: 0 }
+        shares: { type: integer, format: int64, minimum: 0 }
+        follows: { type: integer, format: int64, minimum: 0, description: Active follows started in the period. Scoped video reports use zero. }
+    AnalyticsWork:
+      type: object
+      required: [id, title, published]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        published: { type: boolean }
+        mediaKind: { $ref: '#/components/schemas/MediaKind' }
+    CreatorAnalytics:
+      type: object
+      required: [from, to, work, totals, points, sources, audiences, followers, topWorks]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        work:
+          oneOf:
+            - { $ref: '#/components/schemas/AnalyticsWork' }
+            - { type: 'null' }
+        totals: { $ref: '#/components/schemas/AnalyticsStats' }
+        points:
+          type: array
+          items:
+            type: object
+            required: [day, stats]
+            properties:
+              day: { type: string, format: date }
+              stats: { $ref: '#/components/schemas/AnalyticsStats' }
+        sources:
+          type: object
+          additionalProperties: { type: integer, format: int64, minimum: 0 }
+        audiences:
+          type: object
+          additionalProperties: { type: integer, format: int64, minimum: 0 }
+        followers: { type: integer, format: int64, minimum: 0, description: Current follower count for the creator report. Scoped video reports use zero. }
+        topWorks:
+          type: array
+          maxItems: 20
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/AnalyticsWork' }
+              - type: object
+                required: [stats]
+                properties:
+                  stats: { $ref: '#/components/schemas/AnalyticsStats' }
+    StudioComment:
+      type: object
+      required: [id, parentCommentId, content, username, displayName, avatarUrl, parentUsername, createdAt, replyCount, followerCount, fromCreator, repliedByCreator, heartedByCreator, deleted, canReply, videoPublicId, videoTitle]
+      properties:
+        id: { type: string, format: uuid }
+        parentCommentId: { type: [string, 'null'], format: uuid }
+        content: { type: [string, 'null'] }
+        username: { type: [string, 'null'] }
+        displayName: { type: [string, 'null'] }
+        avatarUrl: { type: [string, 'null'] }
+        parentUsername: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        replyCount: { type: integer, format: int64, minimum: 0 }
+        followerCount: { type: integer, format: int64, minimum: 0 }
+        fromCreator: { type: boolean }
+        repliedByCreator: { type: boolean }
+        heartedByCreator: { type: boolean }
+        deleted: { type: boolean }
+        canReply: { type: boolean }
+        videoPublicId: { type: string, format: uuid }
+        videoTitle: { type: string }
+    VideoListItem:
+      allOf:
+        - $ref: '#/components/schemas/Video'
+        - type: object
+          required: [createdAt]
+          properties:
+            createdAt: { type: [string, 'null'], format: date-time, description: Null for videos registered before 0.2 }
+            publishedAt: { type: [string, 'null'], format: date-time, description: Null for unpublished videos }
+            removedAt: { type: [string, 'null'], format: date-time, description: When the work was taken down by an administrator }
+            processing:
+              oneOf:
+                - $ref: '#/components/schemas/MediaProcessing'
+                - type: 'null'
+    StudioOverview:
+      type: object
+      required: [totals, recent]
+      properties:
+        totals:
+          type: object
+          required: [works, published, waitingForUpload, processing, processingFailed, likes, bookmarks, comments]
+          properties:
+            works: { type: integer, format: int64, minimum: 0 }
+            published: { type: integer, format: int64, minimum: 0 }
+            waitingForUpload: { type: integer, format: int64, minimum: 0 }
+            processing: { type: integer, format: int64, minimum: 0 }
+            processingFailed: { type: integer, format: int64, minimum: 0 }
+            likes: { type: integer, format: int64, minimum: 0 }
+            bookmarks: { type: integer, format: int64, minimum: 0 }
+            comments: { type: integer, format: int64, minimum: 0 }
+        recent: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/VideoListItem' } }
+    MetadataDraft:
+      type: object
+      required: [title, description, tags, revision]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 140 }
+        description: { type: string, maxLength: 1000 }
+        tags: { $ref: '#/components/schemas/VideoTags' }
+        revision: { type: integer, format: int64, minimum: 0 }
+    EditableVideo:
+      allOf:
+        - $ref: '#/components/schemas/MetadataDraft'
+        - type: object
+          required: [videoId, status, publishedAt]
+          properties:
+            videoId: { type: string, format: uuid }
+            status: { type: string, enum: [PENDING_UPLOAD, UPLOADED] }
+            publishedAt: { type: [string, 'null'], format: date-time }
+            mediaKind: { $ref: '#/components/schemas/MediaKind' }
+    SocialActor:
+      type: object
+      required: [id, username, displayName, avatarUrl]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        avatarUrl: { type: [string, 'null'] }
+    ActivityItem:
+      type: object
+      required: [id, type, createdAt, read, actor, videoPublicId, videoAuthorUsername, preview, viewerFollowsActor]
+      properties:
+        id: { type: integer, format: int64 }
+        type: { type: string, enum: [FOLLOW, FOLLOW_REQUEST, FOLLOW_APPROVED, VIDEO_LIKE, VIDEO_COMMENT, COMMENT_REPLY, MENTION] }
+        createdAt: { type: string, format: date-time }
+        read: { type: boolean }
+        actor: { $ref: '#/components/schemas/SocialActor' }
+        videoPublicId: { type: [string, 'null'], format: uuid }
+        videoAuthorUsername: { type: [string, 'null'] }
+        preview: { type: [string, 'null'] }
+        viewerFollowsActor: { type: boolean }
+    ChatConversation:
+      type: object
+      required: [id, peerUserId, peerUsername, peerDisplayName, peerAvatarUrl, pinned, muted, messageRequest, canAcceptMessageRequest, canSendMessage, lastMessage, lastMessageAt, unreadCount]
+      properties:
+        id: { type: integer, format: int64 }
+        peerUserId: { type: string, format: uuid }
+        peerUsername: { type: string }
+        peerDisplayName: { type: string }
+        peerAvatarUrl: { type: [string, 'null'] }
+        pinned: { type: boolean }
+        muted: { type: boolean }
+        messageRequest: { type: boolean }
+        canAcceptMessageRequest: { type: boolean }
+        canSendMessage: { type: boolean }
+        canSendAttachment: { type: boolean, description: Attachments are allowed after the conversation has been accepted. }
+        lastMessage: { type: [string, 'null'] }
+        lastMessageAt: { type: [string, 'null'], format: date-time }
+        unreadCount: { type: integer, format: int64, minimum: 0 }
+    ChatMessage:
+      type: object
+      required: [id, senderId, content, createdAt, mine]
+      properties:
+        id: { type: integer, format: int64, description: Sequence number within this conversation }
+        senderId: { type: string, format: uuid }
+        content: { type: string }
+        createdAt: { type: string, format: date-time }
+        mine: { type: boolean }
+        attachment: { $ref: '#/components/schemas/ChatAttachment' }
+    ChatAttachmentType:
+      type: string
+      enum: [image/jpeg, image/png, video/mp4, application/pdf]
+    ChatAttachment:
+      type: object
+      required: [id, fileName, mediaType, sizeBytes]
+      properties:
+        id: { type: string, format: uuid }
+        fileName: { type: string }
+        mediaType: { $ref: '#/components/schemas/ChatAttachmentType' }
+        sizeBytes: { type: integer, minimum: 1, maximum: 33554432 }
+    AccountCredentials:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, maxLength: 64 }
+        password: { type: string, format: password }
+    AccountDataExport:
+      type: object
+      required: [schemaVersion, exportedAt, profile, avatarJpegBase64, handles, works, interactions, comments, following, followers, sentMessages, conversations, liveRooms, liveComments, reports, appeals]
+      properties:
+        schemaVersion: { type: integer, const: 1 }
+        exportedAt: { type: string, format: date-time }
+        profile: { $ref: '#/components/schemas/AccountProfile' }
+        avatarJpegBase64: { type: [string, 'null'], contentEncoding: base64, contentMediaType: image/jpeg }
+        handles: { type: array, items: { type: string } }
+        works: { type: array, items: { type: object } }
+        interactions: { type: array, items: { type: object } }
+        comments: { type: array, items: { type: object } }
+        following: { type: array, items: { type: object } }
+        followers: { type: array, items: { type: object } }
+        sentMessages: { type: array, items: { type: object } }
+        conversations: { type: array, items: { type: object } }
+        liveRooms: { type: array, items: { type: object } }
+        liveComments: { type: array, items: { type: object } }
+        reports: { type: array, items: { type: object } }
+        appeals: { type: array, items: { type: object } }
+    AuthSession:
+      type: object
+      required: [accessToken, tokenType, expiresAt]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, const: Bearer }
+        expiresAt: { type: string, format: date-time }
+    AccountProfile:
+      type: object
+      required: [id, username, displayName, bio, role, privateAccount, avatarUrl]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        bio: { type: string }
+        role: { type: string, enum: [USER, ADMIN] }
+        privateAccount: { type: boolean }
+        avatarUrl: { type: [string, 'null'] }
+    MonitorSnapshot:
+      type: object
+      required: [sampledAt, minutes, summary, routes]
+      properties:
+        sampledAt: { type: string, format: date-time }
+        minutes: { type: integer, enum: [5, 15, 60] }
+        summary:
+          type: object
+          additionalProperties: { type: number }
+        routes:
+          type: array
+          items:
+            type: object
+            required: [method, path, qps, errorRatio, p95Seconds, p99Seconds]
+            properties:
+              method: { type: string }
+              path: { type: string }
+              qps: { type: number, minimum: 0 }
+              errorRatio: { type: [number, 'null'] }
+              p95Seconds: { type: [number, 'null'] }
+              p99Seconds: { type: [number, 'null'] }
+    VideoTags:
+      type: array
+      maxItems: 5
+      items: { type: string, minLength: 1, maxLength: 33 }
+    PublishedPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FeedVideo' }
+        nextCursor: { type: [string, 'null'] }
+    PublicAuthor:
+      type: object
+      required: [id, username, followerCount, followingCount, videoCount, followedByViewer, totalLikeCount]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        followerCount: { type: integer, format: int64, minimum: 0 }
+        followingCount: { type: integer, format: int64, minimum: 0 }
+        videoCount: { type: integer, format: int64, minimum: 0 }
+        followedByViewer: { type: boolean }
+        totalLikeCount: { type: integer, format: int64, minimum: 0 }
+        displayName: { type: string }
+        bio: { type: string }
+        privateAccount: { type: boolean }
+        avatarUrl: { type: [string, 'null'] }
+        followRequestPending: { type: boolean }
+    AuthorPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PublicAuthor' }
+        nextCursor: { type: [string, 'null'] }
+    FollowState:
+      type: object
+      required: [following, followerCount]
+      properties:
+        following: { type: boolean }
+        followerCount: { type: integer, format: int64, minimum: 0 }
+        requested: { type: boolean, description: Present when approval is pending. }
+    DiscoveryTopic:
+      type: object
+      required: [tag, videoCount]
+      properties:
+        tag: { type: string }
+        videoCount: { type: integer, format: int64, minimum: 0 }
+    TopicPage:
+      allOf:
+        - { $ref: '#/components/schemas/PublishedPage' }
+        - { $ref: '#/components/schemas/DiscoveryTopic' }
+    DiscoveryResults:
+      type: object
+      required: [authors, topics, videos, nextCursor]
+      properties:
+        authors:
+          type: array
+          items: { $ref: '#/components/schemas/PublicAuthor' }
+        topics:
+          type: array
+          items: { $ref: '#/components/schemas/DiscoveryTopic' }
+        videos:
+          type: array
+          items: { $ref: '#/components/schemas/FeedVideo' }
+        nextCursor: { type: [string, 'null'] }
+    MediaProcessing:
+      type: object
+      required: [jobId, status, progress, errorCode, queuedAt, startedAt, completedAt]
+      properties:
+        jobId: { type: string, format: uuid }
+        status: { type: string, enum: [QUEUED, PROCESSING, READY, FAILED] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        errorCode: { type: [string, 'null'] }
+        queuedAt: { type: string, format: date-time }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+    MultipartProgress:
+      type: object
+      required: [uploadId, partSizeBytes, expiresAt, receivedParts, completed]
+      properties:
+        uploadId: { type: string, format: uuid }
+        partSizeBytes: { type: integer, const: 8388608 }
+        expiresAt: { type: string, format: date-time }
+        receivedParts:
+          type: array
+          uniqueItems: true
+          items: { type: integer, minimum: 1, maximum: 64 }
+        completed: { type: boolean }
+    UploadCompletion:
+      type: object
+      required: [uploadId, videoId, status, sourceVersion]
+      properties:
+        uploadId: { type: string, format: uuid }
+        videoId: { type: string, format: uuid }
+        status: { type: string, const: UPLOADED }
+        sourceVersion: { type: string }
+    MediaKind:
+      type: string
+      enum: [VIDEO, PHOTO]
+      default: VIDEO
+    PhotoFile:
+      type: object
+      required: [mediaType, sizeBytes, sha256]
+      properties:
+        mediaType: { type: string, enum: [image/jpeg, image/png] }
+        sizeBytes: { type: integer, minimum: 1, maximum: 5242880 }
+        sha256: { type: string, minLength: 44, maxLength: 44, contentEncoding: base64 }
+    PhotoPositionedFile:
+      allOf:
+        - $ref: '#/components/schemas/PhotoFile'
+        - type: object
+          required: [position]
+          properties:
+            position: { type: integer, minimum: 1, maximum: 9 }
+    PhotoRegistration:
+      type: object
+      required: [title, files]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 140 }
+        description: { type: string, maxLength: 1000 }
+        tags: { $ref: '#/components/schemas/VideoTags' }
+        files:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items: { $ref: '#/components/schemas/PhotoFile' }
+    PhotoDraft:
+      type: object
+      required: [videoId, title, description, status, tags, files]
+      properties:
+        videoId: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        status: { type: string, enum: [PENDING_UPLOAD, UPLOADED] }
+        tags: { $ref: '#/components/schemas/VideoTags' }
+        files:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items: { $ref: '#/components/schemas/PhotoPositionedFile' }
+    PhotoUpload:
+      type: object
+      required: [uploadUrl, requiredHeaders, expiresAt]
+      properties:
+        uploadUrl: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+        requiredHeaders:
+          type: object
+          additionalProperties: { type: array, items: { type: string } }
+    PhotoGallery:
+      type: object
+      required: [images]
+      properties:
+        images:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items:
+            type: object
+            required: [position, url, expiresAt]
+            properties:
+              position: { type: integer, minimum: 1, maximum: 9 }
+              url: { type: string, format: uri }
+              expiresAt: { type: string, format: date-time }
+    FeedVideo:
+      type: object
+      required: [videoId, title, publishedAt, likeCount, bookmarkCount, commentCount]
+      properties:
+        videoId: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string, maxLength: 1000 }
+        mediaKind: { $ref: '#/components/schemas/MediaKind' }
+        publishedAt: { type: string, format: date-time }
+        likeCount: { type: integer, format: int64, minimum: 0 }
+        bookmarkCount: { type: integer, format: int64, minimum: 0 }
+        commentCount: { type: integer, format: int64, minimum: 0 }
+        authorId: { type: string, format: uuid }
+        authorUsername: { type: string }
+        authorDisplayName: { type: string }
+        authorAvatarUrl: { type: [string, 'null'] }
+        coverUrl: { type: [string, 'null'], format: uri-reference }
+        tags: { $ref: '#/components/schemas/VideoTags' }
+    VideoComment:
+      type: object
+      required: [id, parentId, content, username, createdAt, replyCount, deleted, canDelete]
+      properties:
+        id: { type: string, format: uuid }
+        parentId: { type: [string, 'null'], format: uuid }
+        content: { type: [string, 'null'] }
+        username: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        replyCount: { type: integer, format: int64, minimum: 0 }
+        deleted: { type: boolean }
+        canDelete: { type: boolean }
+        heartedByCreator: { type: boolean }
+    Video:
+      type: object
+      required: [videoId, title, status]
+      properties:
+        videoId: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: string, enum: [PENDING_UPLOAD, UPLOADED] }
+        mediaKind: { $ref: '#/components/schemas/MediaKind' }
+        tags: { $ref: '#/components/schemas/VideoTags' }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }

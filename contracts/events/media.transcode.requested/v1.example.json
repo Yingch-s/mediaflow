@@ -1,0 +1,11 @@
+{
+  "eventId": "2825f933-a82d-4f53-b3db-e3913172ff1d",
+  "eventType": "media.transcode.requested",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-02T08:00:00Z",
+  "payload": {
+    "videoId": "1d0efa8d-e39b-4b68-9bc9-5db2b0c57326",
+    "sourceKey": "sources/1d0efa8d-e39b-4b68-9bc9-5db2b0c57326/8efe93d1-c6fc-4fe0-942b-30d1c9b04a95",
+    "sourceVersion": "c8ba2500-dbb1-45f3-839b-a7554cb24893"
+  }
+}

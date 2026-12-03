@@ -1,0 +1,28 @@
+logLevel: info
+authMethod: http
+authHTTPExclude:
+  - action: api
+  - action: playback
+api: true
+playback: true
+rtsp: false
+rtmp: false
+hls: false
+srt: false
+moq: false
+webrtc: true
+webrtcIPsFromInterfaces: false
+webrtcAdditionalHosts: [127.0.0.1]
+pathDefaults:
+  source: publisher
+  overridePublisher: false
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f_%z
+  recordFormat: fmp4
+  recordPartDuration: 500ms
+  recordSegmentDuration: 10m
+  recordDeleteAfter: 24h
+paths:
+  "~^r-[0-9a-f-]+$":
+    record: true
+  "~^b-[0-9a-f-]+$":
+    record: false

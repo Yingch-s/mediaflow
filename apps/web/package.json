@@ -1,0 +1,52 @@
+{
+  "name": "@mediaflow/web",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "npm --prefix vibely run dev",
+    "build": "tsc --noEmit && npm --prefix vibely run build",
+    "test": "playwright test",
+    "fixtures": "node tests/fixtures.mjs",
+    "measure": "tsx tests/measure.ts",
+    "measure:watch": "tsx tests/measure-watch.ts",
+    "measure:interactions": "tsx tests/measure-interactions.ts",
+    "measure:comments": "tsx tests/measure-comments.ts",
+    "measure:feed-access": "tsx tests/measure-feed-access.ts",
+    "measure:multipart": "tsx tests/measure-multipart.ts",
+    "measure:transcode": "tsx tests/measure-transcode.ts",
+    "measure:discovery": "tsx tests/measure-discovery.ts",
+    "measure:detail-cache": "tsx tests/measure-detail-cache.ts",
+    "measure:trending": "tsx tests/measure-trending.ts",
+    "measure:accounts": "tsx tests/measure-accounts.ts",
+    "measure:social": "tsx tests/measure-social.ts",
+    "measure:studio-editor": "tsx tests/measure-studio-editor.ts",
+    "measure:studio-comments": "tsx tests/measure-studio-comments.ts",
+    "measure:studio-analytics": "tsx tests/measure-studio-analytics.ts",
+    "measure:photo-posts": "tsx tests/measure-photo-posts.ts",
+    "measure:moderation": "tsx tests/measure-moderation.ts",
+    "measure:live": "tsx tests/measure-live.ts",
+    "measure:account-lifecycle": "tsx tests/measure-account-lifecycle.ts",
+    "measure:chat-attachments": "tsx tests/measure-chat-attachments.ts",
+    "measure:studio-inspiration": "tsx tests/measure-studio-inspiration.ts"
+  },
+  "dependencies": {
+    "lucide-react": "1.86.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router-dom": "7.18.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.12.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "vite": "8.4.1"
+  }
+}

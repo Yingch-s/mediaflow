@@ -1,0 +1,20 @@
+CREATE TABLE chat_attachments (
+    id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    thread_id BIGINT NOT NULL,
+    owner_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    file_name VARCHAR(180) CHARACTER SET utf8mb4 NOT NULL,
+    media_type VARCHAR(32) CHARACTER SET ascii NOT NULL,
+    size_bytes INT UNSIGNED NOT NULL,
+    sha256 CHAR(44) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    expires_at TIMESTAMP(6) NOT NULL,
+    cleanup_at TIMESTAMP(6) NULL,
+    message_seq BIGINT NULL UNIQUE,
+    source_version VARCHAR(255) CHARACTER SET ascii NULL,
+    INDEX chat_attachment_owner (owner_id, expires_at),
+    INDEX chat_attachment_cleanup (cleanup_at, id),
+    FOREIGN KEY (thread_id) REFERENCES chat_threads(id),
+    FOREIGN KEY (owner_id) REFERENCES accounts(id),
+    FOREIGN KEY (message_seq) REFERENCES chat_messages(seq),
+    CHECK (size_bytes BETWEEN 1 AND 33554432),
+    CHECK ((message_seq IS NULL AND source_version IS NULL) OR (message_seq IS NOT NULL AND source_version IS NOT NULL))
+) ENGINE=InnoDB;
